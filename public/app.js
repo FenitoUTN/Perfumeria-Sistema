@@ -134,6 +134,7 @@ function authScreen(info) {
     <form id="login-form">
     ${info.demo ? '' : `<label>Usuario<input name="username" required minlength="2" maxlength="70" autocomplete="username" spellcheck="false"></label>
       <label>Contraseña<input name="password" type="password" required ${info.setup ? 'minlength="12"' : ''} maxlength="256" autocomplete="${info.setup ? 'new-password' : 'current-password'}">${info.setup ? '<small>Al menos 12 caracteres.</small>' : ''}</label>`}
+    ${info.setup && info.setupCode ? '<label>Código de activación<input name="setupCode" type="password" required maxlength="256" autocomplete="off"></label>' : ''}
     <p class="form-error" role="alert"></p>
     <button class="btn primary" type="submit">${info.demo ? 'Entrar a la demo' : info.setup ? 'Crear cuenta' : 'Iniciar sesión'}${icon('arrow', 17)}</button>
     </form></div></main></div>`;

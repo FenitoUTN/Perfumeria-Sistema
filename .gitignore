@@ -1,3 +1,7 @@
 /data/
 /output/
 /.playwright-cli/
+/node_modules/
+/.vercel/
+/.env*
+/supabase/.temp/

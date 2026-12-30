@@ -6,6 +6,12 @@ Aplicación local para una persona que vende perfumes y lleva sus tarjetas de co
 - **Demostración.** Ejecutá `npm run demo` y abrí [http://127.0.0.1:4173](http://127.0.0.1:4173). El botón de acceso abre una sesión de prueba. Los datos de demostración se reinician al detener el proceso.
 - **Tarjetas.** Abrí la tarjeta desde Ventas o Cobros. Usá **Imprimir / PDF** para imprimirla o guardar un PDF desde el navegador. **Preparar WhatsApp** abre un borrador cuando el cliente tiene un teléfono válido.
 
+## Desarrollo en Vercel
+
+El proyecto sirve los archivos de `public` y una función Node para la API. El esquema privado de PostgreSQL está en `supabase/migrations`. Aplicalo a la base del entorno y configurá `PANEL_DATABASE_URL` con la conexión TLS del rol de aplicación. Guardá la conexión como variable sensible de Vercel.
+
+En una vista previa protegida con base dedicada para pruebas, `PANEL_DEV_DEMO=1` habilita el acceso de demostración y carga datos ficticios una sola vez. Los movimientos de prueba persisten entre sesiones. Para crear una cuenta en una instalación Vercel sin datos de ejemplo, configurá `PANEL_SETUP_CODE` como variable sensible y usá el código en el primer acceso. El registro inicial solo admite una cuenta.
+
 ## Diseño
 
 La [demo de OPERATE](https://mita-core.github.io/operate/) usa navegación colapsable, filtros que actualizan la tabla y un panel contextual que queda a mano mientras cambia la selección. La [presentación en Dribbble](https://dribbble.com/shots/27620569-OPERATE-SAAS-AI-teams-running-dashboard-analytics) muestra un fondo oscuro con superficies discretas y reserva el color para estados y acciones.
