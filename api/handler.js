@@ -19,7 +19,7 @@ export default async function handler(request, response) {
     return response.end(JSON.stringify({ error: 'Está pendiente la configuración de la base de datos.' }));
   }
   const route = request.query?.route;
-  const path = typeof route === 'string' && /^[a-z]+(?:\/[a-z]+)?$/.test(route) ? `/api/${route}` : '/api/handler';
+  const path = typeof route === 'string' && /^[A-Za-z]+(?:\/[A-Za-z]+)?$/.test(route) ? `/api/${route}` : '/api/handler';
   if (demo && path === '/api/auth/demo' && request.method === 'POST' &&
       request.headers.origin === `https://${request.headers.host}`) {
     seed ??= database.transaction('business', async queries => {
