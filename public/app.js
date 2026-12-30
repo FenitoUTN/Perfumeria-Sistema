@@ -1,4 +1,5 @@
 import { icon } from './icons.js';
+import { whatsappNumber } from './contact.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -9,6 +10,7 @@ const access = $('#access');
 const moneyFormat = new Intl.NumberFormat('es-CR', { style: 'currency', currency: 'CRC', maximumFractionDigits: 2 });
 const dayFormat = new Intl.DateTimeFormat('es-CR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const fullDate = new Intl.DateTimeFormat('es-CR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const noteDate = new Intl.DateTimeFormat('es-CR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Costa_Rica' });
 const weekday = new Intl.DateTimeFormat('es-CR', { weekday: 'short', timeZone: 'UTC' });
 const months = new Intl.DateTimeFormat('es-CR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const methods = ['Efectivo', 'SINPE Móvil', 'Transferencia', 'Tarjeta', 'Otro'];
@@ -79,6 +81,11 @@ function avatar(customer, className = '') {
 function badge(key, label = statusText[key]) {
   return `<span class="badge ${key}"><i></i>${escape(label)}</span>`;
 }
+function followupBadges(sale) {
+  const flags = (sale.followup?.unreachable ? badge('unreachable', 'Sin respuesta') : '') +
+    (sale.followup?.frequentLate ? badge('frequent-late', 'Atrasos frecuentes') : '');
+  return flags ? `<div class="followup-tags">${flags}</div>` : '';
+}
 function empty(title, detail = '', name = 'search') {
   return `<div class="empty"><span class="tile-icon">${icon(name)}</span><strong>${title}</strong>${detail ? `<p>${detail}</p>` : ''}</div>`;
 }
@@ -118,43 +125,107 @@ async function refresh() {
 function brand(name = 'Perfumería') {
   return `<span class="brand-mark">${icon('bottle', 22)}</span><strong>${escape(name)}</strong>`;
 }
-function authScreen(info) {
+function showAccess() {
   snapshot = null;
   workspace.hidden = true;
-  workspace.querySelector('#main').replaceChildren();
+  main.replaceChildren();
   context.replaceChildren();
   if (dialog.open) dialog.close();
   access.hidden = false;
-  const title = info.setup ? 'Creá tu cuenta' : 'Iniciá sesión';
+}
+function passwordField(label, name, autocomplete, minLength = 0, help = '') {
+  const id = 'login-' + name;
+  const subject = name === 'confirmPassword' ? 'confirmación de contraseña' : label.toLowerCase();
+  return `<div class="login-field">
+    <label for="${id}">${label}</label>
+    <div class="login-password">
+      <input id="${id}" name="${name}" type="password" required maxlength="256" autocomplete="${autocomplete}"
+        ${minLength ? `minlength="${minLength}"` : ''} ${help ? `aria-describedby="${id}-help"` : ''}>
+      <button type="button" class="icon-btn password-toggle" data-subject="${subject}" aria-label="Mostrar ${subject}" aria-controls="${id}">${icon('eye', 19)}</button>
+    </div>
+    ${help ? `<small id="${id}-help">${help}</small>` : ''}
+  </div>`;
+}
+function authScreen(info) {
+  showAccess();
+  const title = info.demo ? 'Probá el panel' : info.setup ? 'Creá tu cuenta' : 'Iniciá sesión';
+  const submitLabel = info.demo ? 'Entrar a la demo' : info.setup ? 'Crear cuenta' : 'Iniciar sesión';
+  const inProgress = info.demo ? 'Abriendo el panel…' : info.setup ? 'Creando cuenta…' : 'Iniciando sesión…';
+  const description = info.demo ? 'Explorá el sistema con datos de ejemplo.' : info.setup ?
+    'Creá la cuenta que vas a usar para administrar la perfumería.' : 'Ingresá con tu cuenta para ver tus ventas y cobros.';
   access.innerHTML = `<div class="login-shell"><div class="login-art">
     <div class="login-brand">${brand()}</div><div class="bottle-art" aria-hidden="true">${icon('bottle', 172)}</div>
-    <div><h2>Tu perfumería,<br>en orden.</h2><p>Control de ventas, cuotas y abonos.</p></div></div>
-    <main class="login-content" id="login-main" tabindex="-1"><div class="login-inner"><span class="tile-icon">${icon('lock')}</span><h1>${info.demo ? 'Probá el panel' : title}</h1>
-    <p>${info.demo ? 'Explorá los cobros con los datos de demostración.' : info.setup ? 'Configurá la cuenta de administración de esta instalación.' : 'Accedé al panel de gestión de tu perfumería.'}</p>
-    <form id="login-form">
-    ${info.demo ? '' : `<label>Usuario<input name="username" required minlength="2" maxlength="70" autocomplete="username" spellcheck="false"></label>
-      <label>Contraseña<input name="password" type="password" required ${info.setup ? 'minlength="12"' : ''} maxlength="256" autocomplete="${info.setup ? 'new-password' : 'current-password'}">${info.setup ? '<small>Al menos 12 caracteres.</small>' : ''}</label>`}
-    ${info.setup && info.setupCode ? '<label>Código de activación<input name="setupCode" type="password" required maxlength="256" autocomplete="off"></label>' : ''}
-    <p class="form-error" role="alert"></p>
-    <button class="btn primary" type="submit">${info.demo ? 'Entrar a la demo' : info.setup ? 'Crear cuenta' : 'Iniciar sesión'}${icon('arrow', 17)}</button>
+    <div class="login-art-copy"><p>Ventas, cuotas y abonos</p><h2>Gestión de perfumería</h2></div></div>
+    <main class="login-content" id="login-main" tabindex="-1" aria-labelledby="login-title"><div class="login-inner">
+    <span class="tile-icon">${icon('lock')}</span><h1 id="login-title">${title}</h1><p>${description}</p>
+    <form id="login-form" aria-describedby="login-error">
+    ${info.demo ? '' : `
+      <label>Usuario<input name="username" required minlength="2" maxlength="70" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+      ${passwordField('Contraseña', 'password', info.setup ? 'new-password' : 'current-password', info.setup ? 12 : 0,
+        info.setup ? 'Usá al menos 12 caracteres.' : '')}
+      ${info.setup ? passwordField('Confirmar contraseña', 'confirmPassword', 'new-password', 12) : ''}
+      ${info.setup && info.setupCode ? passwordField('Código de activación', 'setupCode', 'off') : ''}`}
+    <p id="login-error" class="form-error" role="alert"></p>
+    <button class="btn primary" type="submit"><span>${submitLabel}</span>${icon('arrow', 17)}</button>
     </form></div></main></div>`;
-  $('#login-form').addEventListener('submit', async event => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const submit = $('button[type=submit]', form);
-    submit.disabled = true;
-    const errorBox = $('.form-error', form);
+  const form = $('#login-form');
+  const submit = $('button[type=submit]', form);
+  const errorBox = $('#login-error', form);
+  const clearError = () => {
     errorBox.textContent = '';
+    for (const input of form.querySelectorAll('[aria-invalid]')) input.removeAttribute('aria-invalid');
+  };
+  form.addEventListener('input', clearError);
+  for (const toggle of form.querySelectorAll('.password-toggle')) {
+    const input = document.getElementById(toggle.getAttribute('aria-controls'));
+    toggle.addEventListener('click', () => {
+      const visible = input.type === 'password';
+      input.type = visible ? 'text' : 'password';
+      toggle.setAttribute('aria-label', `${visible ? 'Ocultar' : 'Mostrar'} ${toggle.dataset.subject}`);
+      toggle.innerHTML = icon(visible ? 'eye-off' : 'eye', 19);
+    });
+  }
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    clearError();
+    const { confirmPassword, ...credentials } = Object.fromEntries(new FormData(form));
+    if (info.setup && credentials.password !== confirmPassword) {
+      errorBox.textContent = 'Las contraseñas no coinciden.';
+      form.elements.confirmPassword.setAttribute('aria-invalid', 'true');
+      form.elements.confirmPassword.focus();
+      return;
+    }
+    submit.disabled = true;
+    form.setAttribute('aria-busy', 'true');
+    $('span', submit).textContent = inProgress;
     try {
-      await api(`auth/${info.demo ? 'demo' : info.setup ? 'setup' : 'login'}`, Object.fromEntries(new FormData(form)));
-      location.hash = 'cobros';
-      await openWorkspace();
+      await api(`auth/${info.demo ? 'demo' : info.setup ? 'setup' : 'login'}`, credentials);
+      if (!location.hash) history.replaceState(null, '', '#cobros');
+      try {
+        await openWorkspace();
+      } catch {
+        accessConnectionError();
+      }
     } catch (error) {
       errorBox.textContent = error.message;
+      if (error.status === 401 && form.elements.password) {
+        form.elements.username.setAttribute('aria-invalid', 'true');
+        form.elements.password.setAttribute('aria-invalid', 'true');
+        form.elements.password.focus();
+        form.elements.password.select();
+      }
     } finally {
+      $('span', submit).textContent = submitLabel;
       submit.disabled = false;
+      form.removeAttribute('aria-busy');
     }
   });
+}
+function accessConnectionError() {
+  showAccess();
+  access.innerHTML = `<div class="loading" role="status">No se pudo conectar con el sistema. ${button('Reintentar', '', 'retry')}</div>`;
+  $('[data-action=retry]', access).focus();
 }
 async function boot() {
   try {
@@ -162,7 +233,7 @@ async function boot() {
     if (auth.authenticated) await openWorkspace();
     else authScreen(auth);
   } catch {
-    access.innerHTML = `<div class="loading" role="status">No se pudo conectar con el sistema. ${button('Reintentar', '', 'retry')}</div>`;
+    accessConnectionError();
   }
 }
 async function openWorkspace() {
@@ -310,11 +381,12 @@ function dueRows() {
       'Estado', 'Pendiente', '<span class="sr">Acciones</span>'], 'Vencimientos', 'No hay cuotas pendientes con estos filtros.');
 }
 function salesPage() {
-  return heading('Ventas', 'Consultá tus ventas de contado y a crédito.', button('Nueva venta', 'plus', 'sale', '', 'primary')) +
-    listPanel('Historial de ventas', 'Cada venta incluye su tarjeta de cobro.', search('Buscar cliente o perfume') +
+  return heading('Ventas', 'La tarjeta de cobro se crea al guardar cada venta.', button('Nueva venta', 'plus', 'sale', '', 'primary')) +
+    listPanel('Historial de ventas', '', search('Buscar cliente o perfume') +
     `<label><span class="sr">Estado de la venta</span><select id="list-status"><option value="all">Todas las ventas</option><option value="open">Con saldo</option><option value="paid">Pagadas</option></select></label>`);
 }
 function salesRows() {
+  if (!snapshot.sales.length) return empty('Todavía no hay ventas.', 'Registrá una venta para crear la primera tarjeta de cobro.', 'card');
   const rows = snapshot.sales.filter(sale => matches(customers.get(sale.customer_id).name, saleItems(sale), cardNumber(sale.id)) &&
     (filters.status === 'all' || (filters.status === 'open' ? balance(sale) > 0 : balance(sale) === 0)));
   return paginate(rows, saleRow, ['Cliente / perfume', 'Fecha', 'Total', 'Saldo', 'Tarjeta'], 'Ventas', 'No hay ventas con estos filtros.');
@@ -323,43 +395,68 @@ function saleRow(sale) {
   const customer = customers.get(sale.customer_id);
   return `<tr><td><div class="person">${avatar(customer)}<span><strong>${escape(customer.name)}</strong><small>${escape(saleItems(sale))}</small></span></div></td>
     <td>${dateText(sale.date, fullDate)}</td><td class="amount">${money(sale.total)}</td><td class="amount">${money(balance(sale))}</td>
-    <td><a class="text-link" href="#tarjeta/${sale.id}">#${cardNumber(sale.id)} ${icon('external', 14)}</a></td></tr>`;
+    <td><a class="text-link" href="#tarjeta/${sale.id}">Ver tarjeta #${cardNumber(sale.id)} ${icon('external', 14)}</a>
+    ${followupBadges(sale)}</td></tr>`;
 }
 function customersPage() {
   return heading('Clientes', 'Consultá contactos, tarjetas y saldos por cliente.', button('Nuevo cliente', 'plus', 'customer', '', 'primary')) +
-    listPanel('Directorio', 'Clientes de la perfumería.', search('Buscar nombre o teléfono'));
+    listPanel('Directorio', 'Buscá contactos por nombre, teléfono, correo o zona.', search('Buscar cliente o contacto'));
+}
+function contactDetails(customer, showPhone = true) {
+  const { whatsapp, email, zone, address, reference } = customer.contact ?? {};
+  return [
+    [showPhone && 'Teléfono', customer.phone, 'phone'],
+    [showPhone && 'WhatsApp', whatsapp, 'message'],
+    ['Correo', email, 'mail'],
+    ['Zona', zone, 'pin'],
+    ['Dirección de entrega', address, 'pin'],
+    ['Referencia', reference, 'info']
+  ].filter(([label, value]) => label && value);
+}
+function contactGrid(customer, showPhone = true) {
+  const entries = contactDetails(customer, showPhone);
+  return entries.length ? `<dl class="contact-grid">${entries.map(([label, value, name]) => `
+    <div class="${['Dirección de entrega', 'Referencia'].includes(label) ? 'contact-full' : ''}">
+    <dt>${icon(name, 14)} ${label}</dt><dd>${escape(value)}</dd></div>`).join('')}</dl>` :
+    '<p class="help">Todavía no hay datos de contacto visibles.</p>';
 }
 function customerRows() {
+  if (!snapshot.customers.length) return empty('Todavía no hay clientes.', 'Podés agregar el primero desde Clientes o al registrar una venta.', 'people');
   const grouped = Map.groupBy(snapshot.sales, sale => sale.customer_id);
-  return paginate(snapshot.customers.filter(customer => matches(customer.name, customer.phone)), customer => {
+  return paginate(snapshot.customers.filter(customer => matches(customer.name,
+    ...contactDetails(customer).map(([, value]) => value))), customer => {
     const customerSales = grouped.get(customer.id) ?? [];
+    const { whatsapp, email, zone } = customer.contact ?? {};
     return `<tr><td><a class="person text-link" href="#cliente/${customer.id}">${avatar(customer)}<strong>${escape(customer.name)}</strong></a></td>
-    <td>${escape(customer.phone || '—')}</td><td>${customerSales.length}</td><td class="amount">${money(sum(customerSales, balance))}</td>
+    <td><span>${escape(whatsapp || customer.phone || email || '—')}</span>${email && (whatsapp || customer.phone) ? `<small>${escape(email)}</small>` : ''}</td>
+    <td>${escape(zone || '—')}</td><td>${customerSales.length}</td><td class="amount">${money(sum(customerSales, balance))}</td>
     <td>${iconButton('Editar cliente', 'edit', 'customer', `data-id="${customer.id}"`)}</td></tr>`;
-  }, ['Cliente', 'Teléfono', 'Tarjetas', 'Saldo total', '<span class="sr">Acciones</span>'], 'Clientes', 'No hay clientes con estos filtros.');
+  }, ['Cliente', 'Contacto', 'Zona', 'Tarjetas', 'Saldo total', '<span class="sr">Acciones</span>'], 'Clientes', 'No hay clientes con estos filtros.');
 }
 function customerPage() {
   const customer = customers.get(recordId);
   if (!customer) return missing('clientes', 'clientes');
   const rows = snapshot.sales.filter(sale => sale.customer_id === customer.id);
   return `<a class="back" href="#clientes">${icon('back', 16)} Clientes</a>
-    ${heading(escape(customer.name), customer.phone ? escape(customer.phone) : 'Sin teléfono registrado.',
+    ${heading(escape(customer.name), 'Ficha del cliente',
       button('Editar cliente', 'edit', 'customer', `data-id="${customer.id}"`) +
       button('Nueva venta', 'plus', 'sale', `data-id="${customer.id}"`, 'primary'))}
-    <div class="metrics compact">${metric('Saldo total', sum(rows, balance), `${rows.filter(sale => balance(sale)).length} tarjetas pendientes`, 'wallet', 'neutral')}</div>
+    <div class="customer-overview">
+      <section class="panel client-contact"><div class="panel-head"><h2>Contacto y entrega</h2></div>
+      <div class="contact-content">${contactGrid(customer)}</div></section>
+      ${metric('Saldo total', sum(rows, balance), countLabel(rows.filter(sale => balance(sale)).length, 'tarjeta pendiente', 'tarjetas pendientes'), 'wallet', 'neutral')}
+    </div>
     <section class="panel"><div class="panel-head"><h2>Tarjetas del cliente</h2></div>
     ${rows.length ? table(['Cliente / perfume', 'Fecha', 'Total', 'Saldo', 'Tarjeta'], rows.map(saleRow).join(''), 'Tarjetas del cliente') :
-      empty('Todavía no tiene ventas.', '', 'bag')}</section>`;
+      empty('Todavía no tiene tarjetas.', 'La primera tarjeta se crea al guardar una venta para este cliente.', 'card')}</section>`;
 }
 function missing(page, label) {
   return `<a class="back" href="#${page}">${icon('back', 16)} Volver a ${label}</a>${empty('No se encontró el registro.')}`;
 }
-function reminder(due) {
-  let phone = due.customer.phone.replace(/\D/g, '');
-  if (phone.length === 8) phone = '506' + phone;
-  if (!/^[1-9]\d{7,14}$/.test(phone)) return '';
-  const message = `Hola, ${due.customer.name}. Te escribo de ${snapshot.settings.name} por la cuota de ${money(due.remaining)} con fecha ${dateText(due.date, fullDate)} (tarjeta #${cardNumber(due.sale.id)}). ¡Gracias!`;
-  return `<a class="btn secondary" rel="noopener noreferrer" target="_blank" href="https://wa.me/${phone}?text=${encodeURIComponent(message).replace(/'/g, '%27')}">${icon('message', 16)} Preparar WhatsApp</a>`;
+function messageButton(sale, dueId, paymentId) {
+  const ids = `data-id="${sale.id}" data-due="${dueId ?? ''}" data-payment="${paymentId ?? ''}"`;
+  return paymentId ? button('Preparar confirmación', 'message', 'message', ids) :
+    button(dueId ? 'Recordar cuota' : 'Preparar WhatsApp', 'message', 'message', ids);
 }
 function renderContext() {
   if (route !== 'cobros') {
@@ -374,49 +471,120 @@ function renderContext() {
     ${due ? `<article class="due-detail">
       <div class="context-person">${avatar(due.customer, 'large')}<div><strong>${escape(due.customer.name)}</strong><small>Tarjeta #${cardNumber(due.sale.id)}</small></div></div>
       <p class="detail-item">${escape(saleItems(due.sale))}</p>
+      ${followupBadges(due.sale)}
       <div class="detail-money"><span>Cuota pendiente</span><strong>${money(due.remaining)}</strong><div>${badge(status(due.date))}
       <span>${dateText(due.date, fullDate)}</span></div></div>
       <div class="progress-label"><span>Pagado de la venta</span><b>${Math.floor(applied)} %</b></div>
       <progress aria-label="Pagado de la venta" max="100" value="${applied}"></progress>
       <div class="detail-actions">${button('Registrar abono', 'plus', 'payment', `data-id="${due.sale.id}" data-due="${due.id}"`, 'primary')}
       <a class="btn secondary" href="#tarjeta/${due.sale.id}">${icon('external', 16)} Ver tarjeta</a>
-      ${reminder(due) || `<a class="text-link contact-link" href="#cliente/${due.customer.id}">Ver contacto ${icon('arrow', 14)}</a>`}</div>
+      ${messageButton(due.sale, due.id)}
+      <a class="text-link contact-link" href="#cliente/${due.customer.id}">Ver contacto ${icon('arrow', 14)}</a></div>
     </article>` : empty('Todo al día', 'Las próximas cuotas aparecerán acá.', 'check')}
     <div class="priority"><h3>Requieren atención</h3>
     ${first.length ? first.map(row => `<button class="priority-row" type="button" data-action="select-due" data-id="${row.id}">
       <span class="priority-dot ${status(row.date)}"></span><span><strong>${escape(row.customer.name)}</strong><small>${dateText(row.date)}</small></span>
       <b>${money(row.remaining)}</b></button>`).join('') : '<p>Sin cuotas vencidas ni por vencer hoy.</p>'}</div>`;
 }
+function followupPanel(sale) {
+  const notes = sale.notes ?? [];
+  const entry = note => `<li class="note-entry"><div>${icon('note', 15)}
+    <time datetime="${escape(note.created_at)}">${noteDate.format(new Date(note.created_at))}</time></div>
+    <p>${escape(note.body)}</p></li>`;
+  return `<section class="panel card-section followup-panel no-print" aria-labelledby="followup-title">
+    <div class="panel-head"><div><h2 id="followup-title">Seguimiento interno</h2>
+      <p>Alertas y notas para revisar al cobrar.</p></div>
+      <div class="actions">${button('Editar alertas', 'flag', 'card-followup', `data-id="${sale.id}"`)}
+      ${button('Agregar nota', 'plus', 'card-note', `data-id="${sale.id}"`, 'primary')}</div>
+    </div>
+    <div class="followup-content">
+      ${followupBadges(sale) || '<p class="help">Sin alertas activas.</p>'}
+      ${notes.length ? `<ul class="note-list">${notes.slice(0, 3).map(entry).join('')}</ul>
+        ${notes.length > 3 ? `<details class="form-disclosure"><summary>Ver ${countLabel(notes.length - 3, 'nota anterior', 'notas anteriores')}</summary>
+          <ul class="note-list">${notes.slice(3).map(entry).join('')}</ul></details>` : ''}` :
+        '<p class="help">Todavía no hay notas.</p>'}
+    </div>
+  </section>`;
+}
+function duesPanel(sale, next) {
+  return `<section class="panel card-section" aria-labelledby="card-dues-title">
+    <div class="panel-head"><div><h2 id="card-dues-title">Cuotas</h2></div>
+    <div class="actions no-print">${next ? messageButton(sale, next.id) : ''}
+    ${sale.dues.some(due => !due.locked) ? button('Reprogramar', 'calendar', 'plan', `data-id="${sale.id}"`) : ''}</div></div>
+    <ul class="card-entries" aria-label="Cuotas de la tarjeta">${sale.dues.map(due => `<li class="card-entry due-entry">
+      <div class="entry-label">${icon('calendar', 17)}<div><strong>${dateText(due.date, fullDate)}</strong>${badge(dueStatus(due))}</div></div>
+      <dl class="entry-money"><div><dt>Monto de la cuota</dt><dd>${money(due.amount)}</dd></div>
+      <div><dt>Pagado</dt><dd>${money(due.paid)}</dd></div>
+      <div class="entry-emphasis"><dt>Pendiente</dt><dd>${money(due.amount - due.paid)}</dd></div></dl>
+    </li>`).join('')}</ul>
+  </section>`;
+}
+function paymentsPanel(sale, payments) {
+  const latest = active(payments).reduce((last, payment) => !last || payment.id > last.id ? payment : last, null);
+  return `<section class="panel card-section" aria-labelledby="card-payments-title">
+    <div class="panel-head"><h2 id="card-payments-title">Historial de abonos</h2></div>
+    ${payments.length ? `<ul class="card-entries" aria-label="Abonos de la tarjeta">${payments.map(payment => `<li class="card-entry payment-entry">
+      <div class="payment-summary"><div class="entry-label">${icon('wallet', 17)}
+        <div><strong>${escape(payment.method)}</strong><small>${dateText(payment.date, fullDate)}</small></div></div>
+        <div class="payment-amount"><strong>${money(payment.amount)}</strong>
+        ${badge(payment.reversed_on ? 'late' : 'paid', payment.reversed_on ? 'Revertido' : 'Aplicado')}</div>
+      </div>
+      <div class="payment-extra">
+        ${payment.note || payment.reason ? `<p>${escape(payment.reversed_on ? payment.reason : payment.note)}</p>` : ''}
+        ${payment.reversed_on ? '' : `<div class="actions no-print">
+          ${messageButton(sale, undefined, payment.id)}
+          ${latest?.id === payment.id ? button('Revertir', '', 'reversePayment', `data-id="${payment.id}"`) : ''}
+        </div>`}
+      </div>
+    </li>`).join('')}</ul>` : empty('Todavía no hay abonos.', '', 'wallet')}
+  </section>`;
+}
 function cardPage() {
   const sale = sales.get(recordId);
   if (!sale) return missing('ventas', 'ventas');
   const customer = customers.get(sale.customer_id);
   const payments = paymentsBySale.get(sale.id) ?? [];
-  const due = pending.find(row => row.sale.id === sale.id);
-  const latest = active(payments)[0];
+  const due = sale.dues.find(row => row.paid < row.amount);
+  const remaining = balance(sale);
   const currentStyle = sale.card;
   const initial = payments.find(payment => payment.note === 'Prima' || payment.note === 'Venta de contado');
-  return `<a class="back" href="#ventas">${icon('back', 16)} Ventas</a>${heading('Tarjeta #' + cardNumber(sale.id), escape(customer.name) + ' · ' + dateText(sale.date, fullDate),
-    button('Imprimir / PDF', 'print', 'print') + button('Personalizar', 'edit', 'style', `data-id="${sale.id}"`) +
-    (balance(sale) ? button('Registrar abono', 'plus', 'payment', `data-id="${sale.id}"`, 'primary') : ''))}
-    <div id="print-card"><article class="collection-card ${escape(currentStyle.layout)}" style="--card-color:${escape(currentStyle.color)};--card-text:${escape(currentStyle.textColor)}">
+  const cardStatus = !due ? 'paid' : status(due.date);
+  const cardLabel = { paid: 'Pagada', late: 'Con atraso', today: 'Vence hoy', upcoming: 'Con saldo' }[cardStatus];
+  return `<div class="card-view">
+    <a class="back" href="#ventas">${icon('back', 16)} Ventas</a>
+    ${heading('Tarjeta #' + cardNumber(sale.id), escape(customer.name) + ' · ' + dateText(sale.date, fullDate),
+      (remaining ? button('Registrar abono', 'plus', 'payment', `data-id="${sale.id}"`, 'primary') : '') + messageButton(sale) +
+      button('Imprimir / PDF', 'print', 'print') + button('Personalizar', 'edit', 'style', `data-id="${sale.id}"`))}
+    <div id="print-card">
+    <article class="collection-card ${escape(currentStyle.layout)}" style="--card-color:${escape(currentStyle.color)};--card-text:${escape(currentStyle.textColor)}">
       <header>${currentStyle.logo ? `<img src="${escape(currentStyle.logo)}" width="52" height="52" alt="Logo de la perfumería">` : icon('bottle', 28)}
-      <div><p>${escape(snapshot.settings.name)} · #${cardNumber(sale.id)}</p><h2>${escape(currentStyle.title)}</h2></div></header>
-      <div class="card-body"><h3>${escape(customer.name)}</h3><p>${dateText(sale.date, fullDate)}${customer.phone && currentStyle.showPhone ? ' · ' + escape(customer.phone) : ''}</p>
-      <dl class="card-money"><div><dt>Total</dt><dd>${money(sale.total)}</dd></div><div><dt>Prima / contado</dt><dd>${money(initial && !initial.reversed_on ? initial.amount : 0)}</dd></div>
-      <div><dt>Pagado</dt><dd>${money(sale.total - balance(sale))}</dd></div><div><dt>Saldo</dt><dd>${money(balance(sale))}</dd></div></dl>
-      ${currentStyle.showItems ? `<ul class="product-list">${sale.items.map(item => `<li><span>${item.qty} × ${escape(item.name)}</span><strong>${money(item.price * item.qty)}</strong></li>`).join('')}</ul>` : ''}
-      ${currentStyle.note ? `<p class="card-note">${escape(currentStyle.note)}</p>` : ''}</div></article>
-      <section class="panel card-section"><div class="panel-head"><h2>Cuotas</h2><div class="actions no-print">${due ? reminder(due) : ''}
-      ${sale.dues.some(row => !row.locked) ? button('Reprogramar', 'calendar', 'plan', `data-id="${sale.id}"`) : ''}</div></div>
-      ${table(['Fecha', 'Cuota', 'Pagado', 'Pendiente', 'Estado'], sale.dues.map(row => `<tr><td>${dateText(row.date, fullDate)}</td><td>${money(row.amount)}</td>
-      <td>${money(row.paid)}</td><td>${money(row.amount - row.paid)}</td><td>${badge(dueStatus(row))}</td></tr>`).join(''), 'Cuotas')}</section>
-      <section class="panel card-section"><div class="panel-head"><h2>Historial de abonos</h2></div>
-      ${payments.length ? table(['Fecha', 'Medio y nota', 'Monto', 'Estado', '<span class="sr">Acciones</span>'],
-      payments.map(payment => `<tr><td>${dateText(payment.date, fullDate)}</td><td><span>${escape(payment.method)}</span>
-      <small>${escape(payment.reversed_on ? payment.reason : payment.note)}</small></td><td class="amount">${money(payment.amount)}</td>
-      <td>${badge(payment.reversed_on ? 'late' : 'paid', payment.reversed_on ? 'Revertido' : 'Aplicado')}</td>
-      <td class="no-print">${latest?.id === payment.id ? button('Revertir', '', 'reversePayment', `data-id="${payment.id}"`) : ''}</td></tr>`).join(''), 'Abonos') : empty('Todavía no hay abonos.', '', 'wallet')}</section></div>`;
+      <div class="card-title"><p>${escape(snapshot.settings.name)} · #${cardNumber(sale.id)}</p><h2>${escape(currentStyle.title)}</h2></div>
+      ${badge(cardStatus, cardLabel)}</header>
+      <div class="card-body"><div class="card-overview">
+      <section class="card-balance" data-status="${cardStatus}" aria-label="Resumen de la tarjeta">
+        <p>Saldo pendiente</p><strong class="card-balance-amount">${money(remaining)}</strong>
+        <dl class="card-money"><div><dt>Total de la venta</dt><dd>${money(sale.total)}</dd></div>
+        <div><dt>Prima / contado</dt><dd>${money(initial && !initial.reversed_on ? initial.amount : 0)}</dd></div>
+        <div><dt>Pagado</dt><dd>${money(sale.total - remaining)}</dd></div></dl>
+        ${due ? `<div class="card-next">${icon('calendar', 17)}<span><strong>${cardStatus === 'late' ? 'Cuota vencida' : 'Siguiente cuota pendiente'}</strong>
+          <small>${dateText(due.date, fullDate)}</small></span><b>${money(due.amount - due.paid)}</b></div>` : ''}
+      </section>
+      <section class="card-contact" aria-label="Datos del cliente"><div class="card-person">${avatar(customer, 'large')}
+      <div><h3>${escape(customer.name)}</h3><p>Datos del cliente</p></div>
+      ${iconButton('Editar datos del cliente', 'edit', 'customer', `data-id="${customer.id}"`)}</div>
+      ${contactGrid(customer, currentStyle.showPhone)}
+      <a class="text-link no-print card-client-link" href="#cliente/${customer.id}">Ver ficha del cliente ${icon('arrow', 14)}</a></section>
+      </div>
+      ${currentStyle.showItems ? `<div class="card-products"><h3>Productos de la venta</h3>
+        <ul class="product-list">${sale.items.map(item => `<li><span>${item.qty} × ${escape(item.name)}</span><strong>${money(item.price * item.qty)}</strong></li>`).join('')}</ul>
+      </div>` : ''}
+      ${currentStyle.note ? `<div class="card-products"><h3>Nota para el cliente</h3><p class="card-note">${escape(currentStyle.note)}</p></div>` : ''}
+      </div>
+    </article>
+    ${followupPanel(sale)}
+    ${duesPanel(sale, due)}
+    ${paymentsPanel(sale, payments)}
+    </div></div>`;
 }
 function expensesPage() {
   return heading('Gastos', 'Registrá los gastos de la perfumería.', button('Nuevo gasto', 'plus', 'expense', '', 'primary')) +
@@ -464,27 +632,27 @@ function field(label, name, type = 'text', value = '', attrs = '') {
   return `<label>${label}<input name="${name}" type="${type}" value="${escape(value)}" ${attrs}></label>`;
 }
 function selectField(label, name, options, selectedValue) {
-  return `<label>${label}<select name="${name}" required>${options.map(([value, text]) =>
+  return `<label>${label}<select name="${name}" aria-label="${escape(label)}" required>${options.map(([value, text]) =>
     `<option value="${escape(value)}" ${String(value) === String(selectedValue) ? 'selected' : ''}>${escape(text)}</option>`).join('')}</select></label>`;
 }
 function textarea(label, name, max, value = '', required = false) {
-  return `<label>${label}<textarea name="${name}" maxlength="${max}" ${required ? 'required' : ''}>${escape(value)}</textarea></label>`;
+  return `<label>${label}<textarea name="${name}" aria-label="${escape(label)}" maxlength="${max}" ${required ? 'required' : ''}>${escape(value)}</textarea></label>`;
 }
-function amountField(label, name, amount, { min = 0.01, max } = {}) {
+function amountField(label, name, amount, { min = 0.01, max, required = true } = {}) {
   return field(label, name, 'number', amount == null ? '' : amount / 100,
-    `min="${min}" max="${max ?? 1_000_000_000}" step="0.01" inputmode="decimal" required`);
+    `min="${min}" max="${max ?? 1_000_000_000}" step="0.01" inputmode="decimal"${required ? ' required' : ''}`);
 }
 const methodField = () => selectField('Medio de pago', 'method', methods.map(method => [method, method]), 'SINPE Móvil');
 const formObject = form => Object.fromEntries(new FormData(form));
 
-function modal(title, body, submitLabel, handler, wide = false) {
+function modal(title, body, submitLabel, handler, wide = false, extraActions = '') {
   if (!dialog.open) dialogTrigger = document.activeElement;
   submitForm = handler;
   dialog.classList.toggle('wide', wide);
   dialog.innerHTML = `<form id="dialog-form" autocomplete="off"><div class="dialog-head"><h2 id="dialog-title">${title}</h2>
     ${iconButton('Cerrar', 'close', 'close-dialog')}</div><div class="dialog-body">${body}<p class="form-error" role="alert"></p></div>
     <div class="dialog-actions">${button('Cancelar', '', 'close-dialog')}
-    ${submitLabel ? `<button type="submit" class="btn primary">${submitLabel}</button>` : ''}</div></form>`;
+    ${submitLabel ? `<button type="submit" class="btn primary">${submitLabel}</button>` : ''}${extraActions}</div></form>`;
   if (!dialog.open) dialog.showModal();
   if (submitLabel) $('button[type=submit]', dialog).addEventListener('click', () => {
     $('.form-error', dialog).textContent = '';
@@ -505,13 +673,103 @@ async function save(action, body, feedback, onSaved) {
   toast(feedback);
   onSaved?.(result);
 }
-function customerForm(id, continueSale = false) {
+function customerForm(id, continueSale = false, onSaved) {
   const customer = customers.get(id);
+  const contact = customer?.contact;
+  const offerSale = !customer && !continueSale && !onSaved;
   modal(customer ? 'Editar cliente' : 'Nuevo cliente', `
-    ${field('Nombre', 'name', 'text', customer?.name, 'required maxlength="100" autocomplete="name"')}
-    ${field('Teléfono', 'phone', 'tel', customer?.phone, 'maxlength="35" autocomplete="tel"')}`,
-  'Guardar cliente', form => save('customer', { ...formObject(form), id: customer?.id }, 'Cliente guardado.',
-    continueSale ? result => saleForm(result.id) : undefined));
+    ${continueSale ? '<p class="help">Guardá el cliente una vez y seguí con su venta.</p>' : ''}
+    <div class="fields customer-fields">
+    ${field('Nombre completo', 'name', 'text', customer?.name, 'required maxlength="100" autocomplete="name"')}
+    ${field('Teléfono', 'phone', 'tel', customer?.phone, 'maxlength="35" autocomplete="tel"')}
+    </div>
+    <details class="form-disclosure" ${customer ? 'open' : ''}><summary>Más datos de contacto y entrega</summary>
+    <div class="fields customer-fields">
+    ${field('WhatsApp', 'whatsapp', 'tel', contact?.whatsapp, 'maxlength="35" aria-describedby="whatsapp-help"')}
+    ${field('Correo electrónico', 'email', 'email', contact?.email, 'maxlength="160" autocomplete="email" spellcheck="false"')}
+    <p id="whatsapp-help" class="help full">Si no agregás WhatsApp, se usa el teléfono de la ficha.</p>
+    ${field('Zona o localidad', 'zone', 'text', contact?.zone, 'maxlength="100" autocomplete="address-level2"')}
+    ${field('Referencia de entrega', 'reference', 'text', contact?.reference, 'maxlength="160"')}
+    <div class="full">${textarea('Dirección de entrega', 'address', 240, contact?.address)}</div>
+    </div></details>`,
+  offerSale || continueSale ? 'Guardar y seguir a la venta' : 'Guardar cliente', (form, submitter) => {
+    const startsSale = continueSale || (offerSale && submitter?.value !== 'customer-only');
+    return save('customer', { ...formObject(form), id: customer?.id }, 'Cliente guardado.', result => {
+      if (startsSale) saleForm(result.id);
+      else if (onSaved) onSaved(result);
+      else if (!customer) location.hash = `cliente/${result.id}`;
+    });
+  }, false, offerSale ? '<button type="submit" class="btn secondary" value="customer-only">Solo guardar cliente</button>' : '');
+}
+function messageForm(id, dueId, paymentId, draft) {
+  const sale = sales.get(id);
+  if (!sale) return;
+  const customer = customers.get(sale.customer_id);
+  const dues = sale.dues.filter(due => due.paid < due.amount);
+  const due = dues.find(row => row.id === dueId) ?? dues[0];
+  const payments = active(paymentsBySale.get(id) ?? []);
+  const payment = payments.find(row => row.id === paymentId) ?? payments[0];
+  const remaining = balance(sale);
+  const phone = whatsappNumber(customer.contact?.whatsapp || customer.phone);
+  const intro = `Hola, ${customer.name}. Te escribo de ${snapshot.settings.name} por tu tarjeta #${cardNumber(id)}.`;
+  const options = [];
+  if (due) options.push(['reminder', 'Recordatorio de cuota',
+    `${intro}\n\nLa cuota de ${money(due.amount - due.paid)} ${due.date < snapshot.today ? 'venció el' : 'vence el'} ${dateText(due.date, fullDate)}. El saldo total de la tarjeta es ${money(remaining)}.\n\n¡Gracias!`]);
+  options.push(['balance', 'Estado de cuenta',
+    `${intro}\n\nTotal de la venta: ${money(sale.total)}\nPagado: ${money(sale.total - remaining)}\nSaldo pendiente: ${money(remaining)}\n\n¡Gracias!`]);
+  if (payment) options.push(['receipt', 'Confirmación de abono',
+    `${intro}\n\nRecibimos tu abono de ${money(payment.amount)} el ${dateText(payment.date, fullDate)} por ${payment.method}. ${remaining ? `El saldo pendiente es ${money(remaining)}.` : 'La tarjeta quedó pagada.'}\n\n¡Gracias!`]);
+  options.push(['free', 'Mensaje libre', '']);
+  const template = draft?.template ?? (paymentId && payment ? 'receipt' : options[0][0]);
+  const initial = draft?.message ?? options.find(([name]) => name === template)?.[2] ?? '';
+  modal('Preparar WhatsApp', `
+    <div class="message-recipient"><div class="person">${avatar(customer, 'large')}
+    <div><strong>${escape(customer.name)}</strong><small>Tarjeta #${cardNumber(sale.id)} · ${phone ? '+' + phone : 'Falta un número válido'}</small></div></div>
+    ${button(phone ? 'Editar contacto' : 'Agregar número', 'edit', 'edit-message-contact')}</div>
+    ${selectField('Tipo de mensaje', 'template', options.map(([name, label]) => [name, label]), template)}
+    <div class="message-editor">${textarea('Mensaje para el cliente', 'message', 1500, initial)}</div>
+    <p class="help">${phone ? 'Revisá el texto. Al abrir WhatsApp, el mensaje queda listo para que lo enviés.' :
+      'Agregá un número válido para abrir el chat. También podés copiar el texto.'}</p>
+    <p id="message-feedback" class="help" role="status"></p>`, null, null, false,
+    `<button type="button" class="btn secondary" id="copy-message">${icon('copy', 16)} Copiar mensaje</button>
+    <a class="btn primary" id="open-whatsapp" target="_blank" rel="noopener noreferrer">${icon('external', 16)} Abrir WhatsApp</a>`);
+  const form = $('#dialog-form');
+  const editor = form.elements.message;
+  const feedback = $('#message-feedback', form);
+  const whatsapp = $('#open-whatsapp', form);
+  const copy = $('#copy-message', form);
+  const sync = () => {
+    const message = editor.value.trim();
+    copy.disabled = !message;
+    if (message && phone) {
+      whatsapp.href = `https://wa.me/${phone}?text=${encodeURIComponent(message.toWellFormed())}`;
+      whatsapp.removeAttribute('aria-disabled');
+    } else {
+      whatsapp.removeAttribute('href');
+      whatsapp.setAttribute('aria-disabled', 'true');
+    }
+    feedback.textContent = '';
+  };
+  form.elements.template.addEventListener('change', () => {
+    editor.value = options.find(([name]) => name === form.elements.template.value)?.[2] ?? '';
+    sync();
+  });
+  editor.addEventListener('input', sync);
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(editor.value.trim());
+      feedback.textContent = 'Mensaje copiado.';
+    } catch {
+      editor.focus();
+      editor.select();
+      feedback.textContent = 'Texto seleccionado. Usá la opción de copiar de tu dispositivo.';
+    }
+  });
+  $('[data-action=edit-message-contact]', form).addEventListener('click', () => {
+    const savedDraft = { template: form.elements.template.value, message: editor.value };
+    customerForm(customer.id, false, () => messageForm(id, dueId, paymentId, savedDraft));
+  });
+  sync();
 }
 function paymentPicker() {
   const open = snapshot.sales.filter(sale => balance(sale));
@@ -537,13 +795,33 @@ function paymentForm(id, dueId) {
     return save('payment', { ...body, saleId: id, amount: cents(body.amount) }, 'Abono registrado.');
   });
 }
+function cardFollowupForm(id) {
+  const sale = sales.get(id);
+  if (!sale) return;
+  modal('Alertas de seguimiento', `
+    <label class="check followup-option unreachable"><input type="checkbox" name="unreachable" ${sale.followup?.unreachable ? 'checked' : ''}>
+    <span><strong>Sin respuesta</strong><small>Marcala si todavía no lográs contactar al cliente.</small></span></label>
+    <label class="check followup-option frequent-late"><input type="checkbox" name="frequentLate" ${sale.followup?.frequentLate ? 'checked' : ''}>
+    <span><strong>Atrasos frecuentes</strong><small>Marcala si la tarjeta tiene un historial de atrasos repetidos.</small></span></label>`,
+  'Guardar alertas', form => save('cardFollowup', {
+    id, unreachable: form.elements.unreachable.checked, frequentLate: form.elements.frequentLate.checked
+  }, 'Alertas actualizadas.'));
+}
+function cardNoteForm(id) {
+  if (!sales.has(id)) return;
+  modal('Agregar nota interna', `
+    ${textarea('Nota interna', 'note', 1000, '', true)}
+    <p class="help">La nota se queda en el seguimiento de esta tarjeta.</p>`,
+  'Guardar nota', form => save('cardNote', { id, note: form.elements.note.value }, 'Nota guardada.'));
+}
 function productRow() {
   return `<div class="product-edit">
     ${field('Perfume', 'itemName', 'text', '', 'required maxlength="100"')}
     ${field('Cantidad', 'qty', 'number', 1, 'required min="1" max="1000" step="1"')}
-    ${amountField('Precio unitario', 'price')}
-    ${amountField('Costo unitario', 'cost', 0, { min: 0 })}
-    ${iconButton('Quitar perfume', 'close', 'remove-row')}</div>`;
+    ${amountField('Precio por unidad (₡)', 'price')}
+    ${iconButton('Quitar perfume', 'close', 'remove-row')}
+    <details class="product-cost"><summary>Costo opcional</summary>
+    ${amountField('Costo por unidad (₡)', 'cost', 0, { min: 0, required: false })}</details></div>`;
 }
 function editableDue(date, amount, minimum) {
   return `<div class="due-edit">
@@ -552,12 +830,18 @@ function editableDue(date, amount, minimum) {
     ${iconButton('Quitar cuota', 'close', 'remove-row')}</div>`;
 }
 function installmentGenerator() {
-  return `<div class="generator fields">
-    ${field('Número de cuotas', 'count', 'number', 2, 'min="1" max="120" step="1"')}
+  return `<fieldset id="quick-plan" class="generator fields">
+    <legend class="sr">Cuotas automáticas</legend>
+    ${field('Número de cuotas', 'count', 'number', 2, 'required min="1" max="120" step="1"')}
     ${selectField('Frecuencia', 'interval', [[7, 'Semanal'], [14, 'Cada 14 días'], [15, 'Cada 15 días'], [30, 'Cada 30 días']], 14)}
-    ${field('Primera cuota', 'firstDate', 'date', datePlus(snapshot.today, 14))}
-    ${button('Generar cuotas', 'calendar', 'generate')}${button('Agregar cuota', 'plus', 'add-due')}
-  </div><div id="editable-dues"></div>`;
+    ${field('Primera cuota', 'firstDate', 'date', datePlus(snapshot.today, 14), `required min="${snapshot.today}"`)}
+    <p id="quick-plan-preview" class="help full" role="status"></p>
+    <button class="plain-action full" type="button" data-action="edit-installments">Editar cuotas una por una</button>
+    </fieldset>
+    <fieldset id="manual-plan" class="manual-plan" disabled hidden>
+    <legend class="sr">Cuotas editadas</legend><div id="editable-dues"></div>
+    <div class="actions">${button('Agregar cuota', 'plus', 'add-due')}
+    <button class="plain-action" type="button" data-action="automatic-installments">Volver a cuotas automáticas</button></div></fieldset>`;
 }
 function getProducts(form) {
   const body = new FormData(form);
@@ -576,33 +860,71 @@ function formDues(form) {
 function saleTotal(form) {
   return sum(getProducts(form), item => item.price * item.qty);
 }
+function customerOptions() {
+  return snapshot.customers.map(customer => {
+    const contact = customer.phone || customer.contact?.whatsapp || customer.contact?.email;
+    return [customer.id, contact ? `${customer.name} · ${contact}` : customer.name];
+  });
+}
+function startSale(customerId) {
+  if (customers.has(customerId)) return saleForm(customerId);
+  if (!snapshot.customers.length) return customerForm(undefined, true);
+  const choices = customerOptions();
+  modal('¿A quién le vendiste?', `
+    ${selectField('Cliente', 'customerId', [['', 'Elegí un cliente'], ...choices], choices.length === 1 ? choices[0][0] : '')}
+    ${button('Nuevo cliente', 'plus', 'customer-for-sale')}`, 'Seguir a la venta',
+  form => saleForm(Number(form.elements.customerId.value)));
+}
 function saleForm(customerId) {
-  if (!snapshot.customers.length) {
-    customerForm(undefined, true);
-    return;
-  }
-  const choices = [['', 'Elegí un cliente'], ...snapshot.customers.map(customer => [customer.id, customer.name])];
+  const customer = customers.get(customerId);
+  if (!customer) return startSale();
   modal('Nueva venta', `<div id="sale-form-fields"><div class="form-stack">
-    <div class="fields">${selectField('Cliente', 'customerId', choices, customerId ?? '')}
-    ${field('Fecha de venta', 'date', 'date', snapshot.today, `required min="1900-01-01" max="${snapshot.today}"`)}</div>
+    <div class="sale-client">
+      <div class="person">${avatar(customer)}<div><small>Cliente</small><strong id="sale-client-name">${escape(customer.name)}</strong></div></div>
+      ${snapshot.customers.length > 1 ? `<details class="sale-client-change"><summary>Cambiar cliente</summary>
+      ${selectField('Cliente de la venta', 'customerId', customerOptions(), customerId)}</details>` :
+      `<input type="hidden" name="customerId" value="${customerId}">`}
+    </div>
     <fieldset><legend>Perfumes</legend><div id="products">${productRow()}</div>${button('Agregar perfume', 'plus', 'add-product')}</fieldset>
+    <details class="form-disclosure sale-date"><summary>Cambiar fecha de venta</summary>
+      ${field('Fecha de venta', 'date', 'date', snapshot.today, `required min="1900-01-01" max="${snapshot.today}"`)}
+    </details>
     <fieldset><legend>Forma de pago</legend><div class="fields three">
-      ${selectField('Tipo de venta', 'saleType', [['cash', 'Contado'], ['credit', 'Crédito']], 'credit')}
-      <div id="initial-field">${amountField('Prima', 'initial', 0, { min: 0 })}</div>
-      ${methodField()}</div></fieldset>
-    <fieldset id="installments"><legend>Plan de cuotas</legend>${installmentGenerator()}</fieldset>
-    <div class="form-summary three" id="sale-totals"></div></div></div>`, 'Guardar venta', form => {
+      ${selectField('Tipo de venta', 'saleType', [['credit', 'A cuotas'], ['cash', 'De contado']], 'credit')}
+      <div id="initial-field">${amountField('Pago inicial (prima)', 'initial', 0, { min: 0, required: false })}</div>
+      <div id="method-field">${methodField()}</div></div></fieldset>
+    <fieldset id="installments" data-mode="automatic"><legend>Cuotas</legend>${installmentGenerator()}</fieldset>
+    <div class="form-summary three" id="sale-totals"></div>
+    <p class="help">Al guardar esta venta se crea y abre la tarjeta de cobro.</p></div></div>`, 'Guardar y ver tarjeta', form => {
     const body = formObject(form);
     const cash = body.saleType === 'cash';
     const total = saleTotal(form);
     const initial = cash ? total : cents(body.initial);
-    const dues = cash ? [] : formDues(form);
-    if (initial > total) throw new Error('La prima supera el total de la venta.');
-    if (sum(dues, row => row.amount) !== total - initial) throw new Error('La suma de las cuotas debe coincidir con el saldo. Revisá los montos o generá el plan.');
+    const remaining = total - initial;
+    if (remaining < 0) throw new Error('El pago inicial supera el total de la venta.');
+    const manual = $('#installments', form).dataset.mode === 'manual';
+    const dues = remaining ? manual ? formDues(form) : automaticDues(form, remaining) : [];
+    if (!dues) throw new Error('Revisá el número de cuotas, el saldo y la fecha de la primera cuota.');
+    if (sum(dues, row => row.amount) !== remaining) throw new Error('La suma de las cuotas debe coincidir con el saldo pendiente.');
     return save('sale', { customerId: Number(body.customerId), date: body.date, items: getProducts(form),
-      cash, initial, method: body.method, dues }, 'Venta registrada.', result => { location.hash = `tarjeta/${result.id}`; });
+      cash, initial, method: body.method, dues }, 'Venta registrada y tarjeta creada.', result => { location.hash = `tarjeta/${result.id}`; });
   }, true);
+  const form = $('#dialog-form');
+  form.elements.firstDate.addEventListener('input', () => { form.elements.firstDate.dataset.custom = 'true'; });
   updateFormSummary();
+}
+function automaticDues(form, remaining) {
+  const count = Number(form.elements.count.value);
+  const interval = Number(form.elements.interval.value);
+  const first = form.elements.firstDate.value;
+  const day = form.elements.date.value;
+  if (!Number.isInteger(count) || count < 1 || count > 120 || ![7, 14, 15, 30].includes(interval) ||
+      !first || !day || first < day || remaining < count) return null;
+  const amount = Math.floor(remaining / count);
+  return Array.from({ length: count }, (_, index) => ({
+    date: datePlus(first, index * interval),
+    amount: amount + (index < remaining % count ? 1 : 0)
+  }));
 }
 function updateFormSummary() {
   const form = $('#dialog-form');
@@ -611,12 +933,36 @@ function updateFormSummary() {
     const cash = form.elements.saleType.value === 'cash';
     const total = saleTotal(form);
     const initial = cash ? total : cents(form.elements.initial.value);
+    const remaining = total - initial;
+    const installments = $('#installments', form);
+    const manual = installments.dataset.mode === 'manual';
+    const noFinancing = cash || (total > 0 && remaining <= 0);
+    const firstDate = form.elements.firstDate;
+    const day = form.elements.date.value;
+    const removeProducts = form.querySelectorAll('#products [data-action=remove-row]');
+    for (const remove of removeProducts) remove.disabled = removeProducts.length === 1;
+    const holder = customers.get(Number(form.elements.customerId.value));
+    $('#sale-client-name', form).textContent = holder?.name ?? '';
     $('#initial-field', form).hidden = cash;
     form.elements.initial.disabled = cash;
-    $('#installments', form).hidden = cash;
-    $('#installments', form).disabled = cash;
-    $('#sale-totals', form).innerHTML = `<span>Total <strong>${money(total)}</strong></span><span>Saldo a financiar
-      <strong>${money(total - initial)}</strong></span><span>En cuotas <strong>${money(cash ? 0 : sum(formDues(form), row => row.amount))}</strong></span>`;
+    form.elements.initial.setCustomValidity(!cash && total > 0 && remaining < 0 ? 'El pago inicial supera el total de la venta.' : '');
+    $('#method-field', form).hidden = !cash && initial <= 0;
+    form.elements.method.disabled = !cash && initial <= 0;
+    installments.hidden = noFinancing;
+    installments.disabled = noFinancing;
+    firstDate.min = day;
+    if (!firstDate.dataset.custom && day) firstDate.value = datePlus(day, Number(form.elements.interval.value));
+    if (manual) for (const input of form.querySelectorAll('[name=dueDate]')) input.min = day;
+    const dues = noFinancing ? [] : manual ? formDues(form) : automaticDues(form, remaining);
+    if (!noFinancing && !manual) {
+      const preview = dues ? `${countLabel(dues.length, 'cuota', 'cuotas')} de ${money(dues[0].amount)}${dues.at(-1).amount !== dues[0].amount ? ` a ${money(dues.at(-1).amount)}` : ''}. Primera fecha: ${dateText(dues[0].date, fullDate)}.` :
+        remaining > 0 ? 'Revisá el número de cuotas y la primera fecha.' : 'Las cuotas se calculan al ingresar el precio.';
+      const output = $('#quick-plan-preview', form);
+      if (output.textContent !== preview) output.textContent = preview;
+    }
+    $('#sale-totals', form).innerHTML = `<span>Total <strong>${money(total)}</strong></span><span>${cash ? 'Pago de contado' : 'Pago inicial'}
+      <strong>${money(initial)}</strong></span><span>${manual && remaining > 0 ? 'Suma de cuotas' : 'Saldo pendiente'}
+      <strong>${money(manual && remaining > 0 ? sum(dues ?? [], row => row.amount) : Math.max(0, remaining))}</strong></span>`;
   }
   if ($('#plan-totals', form)) $('#plan-amount').textContent = money(sum(formDues(form), row => row.amount));
 }
@@ -662,7 +1008,7 @@ function colorFields(card) {
     ${textarea('Nota de la tarjeta', 'note', 400, card.note)}
     <label>Logo<input name="logo" type="file" accept="image/png,image/jpeg,image/webp"><small>PNG, JPG o WebP de hasta 290 KB.</small></label>
     ${card.logo ? '<label class="check"><input type="checkbox" name="removeLogo"> Quitar logo actual</label>' : ''}
-    <div class="fields"><label class="check"><input type="checkbox" name="showPhone" ${card.showPhone ? 'checked' : ''}> Mostrar teléfono</label>
+    <div class="fields"><label class="check"><input type="checkbox" name="showPhone" ${card.showPhone ? 'checked' : ''}> Mostrar teléfono y WhatsApp</label>
     <label class="check"><input type="checkbox" name="showItems" ${card.showItems ? 'checked' : ''}> Mostrar perfumes</label></div>`;
 }
 function styleForm(id) {
@@ -696,28 +1042,31 @@ function addDue() {
   const minimum = $('#plan-form', form)?.dataset.min ?? form.elements.date.value;
   const target = $('#editable-dues', form);
   if (target.children.length >= 120) return toast('El plan admite hasta 120 cuotas.');
-  target.insertAdjacentHTML('beforeend', editableDue(datePlus(formDues(form).at(-1)?.date || minimum || snapshot.today, 14), undefined, minimum));
+  const interval = Number(form.elements.interval?.value ?? 14);
+  target.insertAdjacentHTML('beforeend', editableDue(datePlus(formDues(form).at(-1)?.date || minimum || snapshot.today, interval), undefined, minimum));
   target.lastElementChild.querySelector('input').focus();
   updateFormSummary();
 }
-function generateDues() {
+function chooseInstallmentMode(manual) {
   const form = $('#dialog-form');
-  const count = Number(form.elements.count.value);
-  const interval = Number(form.elements.interval.value);
-  const first = form.elements.firstDate.value;
-  const remaining = saleTotal(form) - cents(form.elements.initial.value);
-  const target = $('#editable-dues', form);
   const error = $('.form-error', form);
   error.textContent = '';
-  if (!Number.isInteger(count) || count < 1 || count > 120 || !first || !form.elements.date.value ||
-      first < form.elements.date.value || remaining < count) {
-    error.textContent = 'Revisá las fechas, el número de cuotas y el saldo a financiar.';
-    return;
+  if (manual) {
+    const remaining = saleTotal(form) - cents(form.elements.initial.value);
+    const dues = automaticDues(form, remaining);
+    if (!dues) {
+      error.textContent = 'Ingresá un precio y una fecha válida para calcular las cuotas antes de editarlas.';
+      return;
+    }
+    $('#editable-dues', form).innerHTML = dues.map(due => editableDue(due.date, due.amount, form.elements.date.value)).join('');
   }
-  const amount = Math.floor(remaining / count);
-  target.innerHTML = Array.from({ length: count }, (_, index) =>
-    editableDue(datePlus(first, index * interval), amount + (index < remaining % count ? 1 : 0), form.elements.date.value)).join('');
+  const quick = $('#quick-plan', form);
+  const custom = $('#manual-plan', form);
+  quick.disabled = quick.hidden = manual;
+  custom.disabled = custom.hidden = !manual;
+  $('#installments', form).dataset.mode = manual ? 'manual' : 'automatic';
   updateFormSummary();
+  $(manual ? 'input' : '[name=count]', manual ? custom : quick).focus();
 }
 const mobileNav = matchMedia('(max-width: 820px)');
 const mobileContext = matchMedia('(max-width: 1160px)');
@@ -829,19 +1178,25 @@ dialog.addEventListener('cancel', event => {
 dialog.addEventListener('close', () => {
   if (!dialog.open && dialogTrigger?.isConnected) dialogTrigger.focus();
 });
+dialog.addEventListener('invalid', event => {
+  for (let detail = event.target.closest('details'); detail; detail = detail.parentElement.closest('details')) {
+    detail.open = true;
+  }
+}, true);
 dialog.addEventListener('submit', async event => {
   event.preventDefault();
   if (busy || !submitForm) return;
   const form = event.target;
-  const submit = $('button[type=submit]', form);
+  const submit = event.submitter ?? $('button[type=submit]', form);
+  const buttons = form.querySelectorAll('button[type=submit]');
   const error = $('.form-error', form);
   const original = submit.textContent;
   error.textContent = '';
   busy = true;
-  submit.disabled = true;
+  for (const button of buttons) button.disabled = true;
   submit.textContent = 'Guardando…';
   try {
-    await submitForm(form);
+    await submitForm(form, submit);
   } catch (failure) {
     if (failure.status === 401) {
       await boot();
@@ -849,7 +1204,7 @@ dialog.addEventListener('submit', async event => {
     } else error.textContent = failure.message;
   } finally {
     busy = false;
-    submit.disabled = false;
+    for (const button of buttons) button.disabled = false;
     submit.textContent = original;
   }
 });
@@ -911,10 +1266,14 @@ document.addEventListener('click', async event => {
       $('.table-scroll')?.focus();
       return;
     case 'select-due': return showDue(id, trigger);
-    case 'sale': return saleForm(id || undefined);
+    case 'sale': return startSale(id);
     case 'customer': return customerForm(id);
+    case 'customer-for-sale': return customerForm(undefined, true);
     case 'pick-payment': return paymentPicker();
     case 'payment': return paymentForm(id, Number(trigger.dataset.due));
+    case 'message': return messageForm(id, Number(trigger.dataset.due), Number(trigger.dataset.payment));
+    case 'card-followup': return cardFollowupForm(id);
+    case 'card-note': return cardNoteForm(id);
     case 'plan': return planForm(id);
     case 'expense': return expenseForm();
     case 'reversePayment':
@@ -939,7 +1298,8 @@ document.addEventListener('click', async event => {
       return updateFormSummary();
     }
     case 'add-due': return addDue();
-    case 'generate': return generateDues();
+    case 'edit-installments': return chooseInstallmentMode(true);
+    case 'automatic-installments': return chooseInstallmentMode(false);
   }
 });
 boot();

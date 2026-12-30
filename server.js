@@ -15,6 +15,7 @@ function asset(file, mime) {
 const assets = new Map([
   ['/', asset('index.html', 'text/html')],
   ['/app.js', asset('app.js', 'text/javascript')],
+  ['/contact.js', asset('contact.js', 'text/javascript')],
   ['/style.css', asset('style.css', 'text/css')],
   ['/icons.js', asset('icons.js', 'text/javascript')]
 ]);
