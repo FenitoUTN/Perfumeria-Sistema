@@ -19,9 +19,14 @@ export default async function Login() {
       <div className="login-body">
         <h1>Iniciar sesión</h1>
         {!configured() && (
-          <p className="error" role="status">
-            La conexión con Supabase aún no está configurada.
-          </p>
+          <div className="fields intro">
+            <p className="muted">
+              Explora la aplicación con datos de ejemplo y sin iniciar sesión.
+            </p>
+            <a className="button" href="/demo.html">
+              Abrir demo
+            </a>
+          </div>
         )}
         <Form action={signIn}>
           <Field label="Correo electrónico" name="email" type="email" />
