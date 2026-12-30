@@ -1,0 +1,13 @@
+# Sistema Perfumes
+
+Aplicación local para una persona que vende perfumes y lleva sus tarjetas de cobro. Requiere Node.js 24 o posterior.
+
+- **Uso diario.** Ejecutá `npm start` y abrí [http://127.0.0.1:4174](http://127.0.0.1:4174). La primera vez creás la cuenta de administración. SQLite guarda la cuenta y los movimientos en `data/perfumeria.sqlite`.
+- **Demostración.** Ejecutá `npm run demo` y abrí [http://127.0.0.1:4173](http://127.0.0.1:4173). El botón de acceso abre una sesión de prueba. Los datos de demostración se reinician al detener el proceso.
+- **Tarjetas.** Abrí la tarjeta desde Ventas o Cobros. Usá **Imprimir / PDF** para imprimirla o guardar un PDF desde el navegador. **Preparar WhatsApp** abre un borrador cuando el cliente tiene un teléfono válido.
+
+## Diseño
+
+La [demo de OPERATE](https://mita-core.github.io/operate/) usa navegación colapsable, filtros que actualizan la tabla y un panel contextual que queda a mano mientras cambia la selección. La [presentación en Dribbble](https://dribbble.com/shots/27620569-OPERATE-SAAS-AI-teams-running-dashboard-analytics) muestra un fondo oscuro con superficies discretas y reserva el color para estados y acciones.
+
+El panel de Perfumería adopta las tres zonas con navegación, cobros y detalle de la cuota. Usa una base casi negra, superficies en grafito y botones principales en blanco. Los acentos de estado distinguen vencimientos, cuotas para hoy y pagos aplicados. La escala tipográfica distingue montos, títulos, etiquetas y texto de apoyo. Los controles tienen foco visible y las animaciones respetan la preferencia de movimiento reducido. En pantallas estrechas, el menú y el detalle se abren como paneles superpuestos.

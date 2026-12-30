@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="es-CR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070707">
+  <title>Perfumería · Gestión de cobros</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23f1f1f1'/%3E%3Cpath d='M13 7h6v5h-6zM14 12v4m4-4v4M12 16h8l2 3v6H10v-6z' fill='none' stroke='%23111111' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Ir al contenido</a>
+  <section id="access" aria-label="Acceso"><p class="loading" role="status">Cargando…</p></section>
+  <div id="workspace" hidden>
+    <header id="topbar"></header>
+    <div class="layout">
+      <aside id="sidebar" aria-label="Menú principal"></aside>
+      <main id="main" tabindex="-1"></main>
+      <aside id="context" aria-label="Detalle del cobro" hidden></aside>
+    </div>
+    <button id="scrim" class="scrim" type="button" aria-label="Cerrar panel" hidden></button>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div id="toast" role="status"></div>
+</body>
+</html>
