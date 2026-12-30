@@ -3,6 +3,9 @@
   "framework": null,
   "outputDirectory": "public",
   "buildCommand": null,
+  "functions": {
+    "api/handler.js": { "includeFiles": "lib/certs/supabase-ca.pem" }
+  },
   "rewrites": [
     { "source": "/api/:route*", "destination": "/api/handler?route=:route*" }
   ],

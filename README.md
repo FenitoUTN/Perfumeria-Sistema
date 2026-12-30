@@ -8,7 +8,7 @@ Aplicación local para una persona que vende perfumes y lleva sus tarjetas de co
 
 ## Desarrollo en Vercel
 
-El proyecto sirve los archivos de `public` y una función Node para la API. El esquema privado de PostgreSQL está en `supabase/migrations`. Aplicalo a la base del entorno y configurá `PANEL_DATABASE_URL` con la conexión TLS del rol de aplicación. Guardá la conexión como variable sensible de Vercel.
+El proyecto sirve los archivos de `public` y una función Node para la API. El esquema privado de PostgreSQL está en `supabase/migrations`. Aplicalo a la base del entorno y configurá `PANEL_DATABASE_URL` con la conexión TLS del rol de aplicación. Guardá la conexión como variable sensible de Vercel. El cliente verifica el certificado y el nombre del servidor con el [certificado público de Supabase](https://supabase.com/docs/guides/platform/ssl-enforcement).
 
 En una vista previa protegida con base dedicada para pruebas, `PANEL_DEV_DEMO=1` habilita el acceso de demostración y carga datos ficticios una sola vez. Los movimientos de prueba persisten entre sesiones. Para crear una cuenta en una instalación Vercel sin datos de ejemplo, configurá `PANEL_SETUP_CODE` como variable sensible y usá el código en el primer acceso. El registro inicial solo admite una cuenta.
 
