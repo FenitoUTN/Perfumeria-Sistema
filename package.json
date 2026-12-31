@@ -7,9 +7,15 @@
   },
   "scripts": {
     "start": "node server.js",
-    "demo": "node server.js --demo"
+    "demo": "node server.js --demo",
+    "dev:cloudflare": "wrangler dev",
+    "build:cloudflare": "wrangler deploy --dry-run",
+    "deploy:cloudflare": "wrangler deploy"
   },
   "dependencies": {
     "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
   }
 }

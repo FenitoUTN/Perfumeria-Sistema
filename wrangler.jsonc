@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "perfumeria-sistema",
+  "account_id": "616008145e2e387cc3704ef67dfbd116",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-12-30",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "placement": { "region": "aws:us-east-1" },
+  "hyperdrive": [{ "binding": "PANEL_DATABASE", "id": "0599542ea35a41f7a6123151c00b92a1" }],
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api", "/api/*"]
+  },
+  "observability": {
+    "enabled": true,
+    "traces": { "enabled": true, "head_sampling_rate": 0.05 }
+  }
+}

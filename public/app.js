@@ -1,5 +1,6 @@
 import { icon } from './icons.js';
 import { whatsappNumber } from './contact.js';
+import { correctedSchedule, saleCorrectionVersion } from './sale-correction.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const main = $('#main');
@@ -15,8 +16,8 @@ const weekday = new Intl.DateTimeFormat('es-CR', { weekday: 'short', timeZone: '
 const months = new Intl.DateTimeFormat('es-CR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const methods = ['Efectivo', 'SINPE Móvil', 'Transferencia', 'Tarjeta', 'Otro'];
 const navigation = [
-  ['cobros', 'Cobros', 'wallet'], ['ventas', 'Ventas', 'bag'], ['clientes', 'Clientes', 'people'],
-  ['resumen', 'Resumen mensual', 'chart'], ['gastos', 'Gastos', 'card'], ['ajustes', 'Configuración', 'settings']
+  ['cobros', 'Cobros', 'wallet'], ['clientes', 'Clientes', 'people'], ['ventas', 'Ventas y tarjetas', 'bag'],
+  ['gastos', 'Gastos', 'card'], ['resumen', 'Resumen mensual', 'chart'], ['ajustes', 'Configuración', 'settings']
 ];
 const dueFilters = [['all', 'Todas'], ['late', 'Vencidas'], ['today', 'Para hoy'], ['upcoming', 'Próximas']];
 const avatars = ['ash', 'graphite', 'silver', 'stone'];
@@ -65,6 +66,14 @@ const statusText = { late: 'Vencida', today: 'Para hoy', upcoming: 'Próxima', p
 const dueStatus = due => due.paid === due.amount ? 'paid' : status(due.date);
 const periodLabel = value => dateText(value + '-01', months);
 const saleItems = sale => sale.items.map(item => item.name).join(', ');
+const hasFollowupAlert = sale => Boolean(sale.followup?.unreachable || sale.followup?.frequentLate);
+const saleFilters = {
+  all: () => true,
+  open: sale => balance(sale) > 0,
+  late: sale => sale.dues.some(due => dueStatus(due) === 'late'),
+  alert: hasFollowupAlert,
+  paid: sale => balance(sale) === 0
+};
 
 function button(label, name, action, data = '', kind = 'secondary') {
   return `<button type="button" class="btn ${kind}" data-action="${action}" ${data}>${name ? icon(name, 16) : ''}<span>${label}</span></button>`;
@@ -86,11 +95,11 @@ function followupBadges(sale) {
     (sale.followup?.frequentLate ? badge('frequent-late', 'Atrasos frecuentes') : '');
   return flags ? `<div class="followup-tags">${flags}</div>` : '';
 }
-function empty(title, detail = '', name = 'search') {
-  return `<div class="empty"><span class="tile-icon">${icon(name)}</span><strong>${title}</strong>${detail ? `<p>${detail}</p>` : ''}</div>`;
+function empty(title, detail = '', name = 'search', action = '') {
+  return `<div class="empty"><span class="tile-icon">${icon(name)}</span><strong>${title}</strong>${detail ? `<p>${detail}</p>` : ''}${action}</div>`;
 }
 function heading(title, caption, actions = '') {
-  return `<div class="page-heading"><div><h1>${title}</h1><p>${caption}</p></div>${actions ? `<div class="actions">${actions}</div>` : ''}</div>`;
+  return `<div class="page-heading"><div><h1>${title}</h1>${caption ? `<p>${caption}</p>` : ''}</div>${actions ? `<div class="actions">${actions}</div>` : ''}</div>`;
 }
 function table(headers, rows, label) {
   return `<div class="table-scroll" tabindex="0" role="region" aria-label="${label}"><table aria-label="${label}"><thead><tr>${headers.map(header => {
@@ -160,7 +169,7 @@ function authScreen(info) {
     <span class="tile-icon">${icon('lock')}</span><h1 id="login-title">${title}</h1><p>${description}</p>
     <form id="login-form" aria-describedby="login-error">
     ${info.demo ? '' : `
-      <label>Usuario<input name="username" required minlength="2" maxlength="70" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+      <label>Usuario o correo electrónico<input name="username" required minlength="2" maxlength="70" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
       ${passwordField('Contraseña', 'password', info.setup ? 'new-password' : 'current-password', info.setup ? 12 : 0,
         info.setup ? 'Usá al menos 12 caracteres.' : '')}
       ${info.setup ? passwordField('Confirmar contraseña', 'confirmPassword', 'new-password', 12) : ''}
@@ -287,16 +296,7 @@ function render() {
     cliente: customerPage, resumen: report, gastos: expensesPage, ajustes: settingsPage
   })[route]();
   renderList();
-  renderContext();
   panelVisibility();
-  positionChart();
-}
-function positionChart() {
-  const chartSlot = $('#chart-slot');
-  if (!chartSlot) return;
-  const list = $('.dashboard .list-panel');
-  if (listFirst.matches && chartSlot.nextElementSibling === list) list.after(chartSlot);
-  if (!listFirst.matches && list.nextElementSibling === chartSlot) list.before(chartSlot);
 }
 function metric(label, amount, note, name, tone) {
   return `<article class="metric ${tone}"><div class="metric-head"><span class="tile-icon">${icon(name, 18)}</span><span>${label}</span></div>
@@ -312,24 +312,28 @@ function chart() {
     return { date, amount: totals.get(date) ?? 0 };
   });
   const peak = Math.max(100, ...values.map(value => value.amount));
+  const total = sum(values, value => value.amount);
   const labels = [peak, peak / 2, 0];
   const chartLabel = days === 7 ? weekday : dayFormat;
   return `<section class="panel chart-panel" aria-labelledby="chart-title">
-    <div class="panel-head"><div><h2 id="chart-title">Actividad de cobros</h2><p>Abonos recibidos por día</p></div>
+    <div class="panel-head"><div><h2 id="chart-title">Cobros por día</h2></div>
     <label class="period"><span class="sr">Período de la gráfica</span><select id="chart-period">
     ${[7, 14, 30].map(value => `<option value="${value}" ${value === days ? 'selected' : ''}>Últimos ${value} días</option>`).join('')}</select></label></div>
-    <div class="chart-total"><strong>${money(sum(values, value => value.amount))}</strong><span><i></i> Total cobrado</span></div>
-    <div class="plot"><div class="axis" aria-hidden="true">${labels.map(amount => `<span>${moneyFormat.format(Math.round(amount / 100))}</span>`).join('')}</div>
+    ${total ? `<div class="chart-total"><strong>${money(total)}</strong><span><i></i> Total del período</span></div>
+    <div class="plot" aria-hidden="true"><div class="axis">${labels.map(amount => `<span>${money(amount)}</span>`).join('')}</div>
     <div class="plot-inner"><div class="bars">${values.map(({ amount, date }, index) => `
-      <div class="bar-slot"><button type="button" class="bar ${date === snapshot.today ? 'current' : ''}" style="--height:${100 * amount / peak}%;--delay:${Math.min(index, 12) * 18}ms" data-tip="${dateText(date)} · ${money(amount)}" aria-label="${dateText(date)}: ${money(amount)}"></button></div>`).join('')}</div>
+      <div class="bar-slot"><span class="bar ${date === snapshot.today ? 'current' : ''}" style="--height:${100 * amount / peak}%;--delay:${Math.min(index, 12) * 18}ms" data-tip="${dateText(date)} · ${money(amount)}"></span></div>`).join('')}</div>
       <div class="chart-labels">${values.map(({ date }, index) => `<span>${days === 7 || index === 0 || index === days - 1 || index % (days === 14 ? 3 : 7) === 0 ? dateText(date, chartLabel) : ''}</span>`).join('')}</div></div></div>
+    <details class="form-disclosure chart-breakdown"><summary>Ver importes por día</summary><dl>
+      ${values.filter(value => value.amount).map(({ date, amount }) => `<div><dt>${dateText(date, fullDate)}</dt><dd>${money(amount)}</dd></div>`).join('')}</dl></details>` :
+    '<p class="chart-empty">Todavía no hay pagos registrados en este período.</p>'}
     </section>`;
 }
 function search(label) {
-  return `<label class="search">${icon('search', 16)}<input id="list-search" type="search" aria-label="${label}" placeholder="${label}…" autocomplete="off"></label>`;
+  return `<label class="search">${icon('search', 16)}<input id="list-search" type="search" aria-label="${label}" placeholder="${label}…" value="${escape(filters.q)}" autocomplete="off"></label>`;
 }
 function listPanel(title, caption, toolbar = '') {
-  return `<section class="panel list-panel"><div class="panel-head"><div><h2>${title}</h2><p>${caption}</p></div></div>
+  return `<section class="panel list-panel"><div class="panel-head"><div><h2>${title}</h2>${caption ? `<p>${caption}</p>` : ''}</div></div>
     ${toolbar ? `<div class="list-tools">${toolbar}</div>` : ''}<div id="list-results"></div></section>`;
 }
 function dashboard() {
@@ -340,16 +344,16 @@ function dashboard() {
     const count = key === 'all' ? pending.length : pending.filter(due => status(due.date) === key).length;
     return `<button type="button" data-action="filter" data-value="${key}" aria-pressed="${filters.status === key}">${label}<span>${count}</span></button>`;
   }).join('');
-  return `<div class="dashboard">${heading('Panel de cobros', 'Revisá vencimientos y registrá abonos desde un solo lugar.',
-    iconButton('Mostrar detalle', 'sidebar', 'open-context') + button('Registrar abono', 'wallet', 'pick-payment') + button('Nueva venta', 'plus', 'sale', '', 'primary'))}
+  return `<div class="dashboard">${heading('Panel de cobros', '',
+    iconButton('Mostrar detalle del cobro', 'sidebar', 'open-context') + button('Registrar abono', 'wallet', 'pick-payment', pending.length ? '' : 'disabled') + button('Nueva venta', 'plus', 'sale', '', 'primary'))}
     <div class="metrics">
       ${metric('Saldo por cobrar', sum(pending, due => due.remaining), countLabel(new Set(pending.map(due => due.sale.id)).size, 'tarjeta con saldo', 'tarjetas con saldo'), 'wallet', 'neutral')}
       ${metric('Saldo vencido', sum(late, due => due.remaining), countLabel(late.length, 'cuota vencida', 'cuotas vencidas'), 'alert', 'coral')}
       ${metric('Vence hoy', sum(today, due => due.remaining), countLabel(today.length, 'cuota para hoy', 'cuotas para hoy'), 'calendar', 'amber')}
-      ${metric('Cobrado este mes', sum(received, payment => payment.amount), countLabel(received.length, 'abono recibido', 'abonos recibidos'), 'chart', 'mint')}
+      ${metric('Cobrado este mes', sum(received, payment => payment.amount), countLabel(received.length, 'pago recibido', 'pagos recibidos'), 'chart', 'mint')}
     </div>
+    ${listPanel('Cuotas por cobrar', '', pending.length ? `<div class="filters" role="group" aria-label="Filtrar cuotas por estado">${filterButtons}</div>${search('Buscar cliente, perfume o tarjeta')}` : '')}
     <div id="chart-slot">${chart()}</div>
-    ${listPanel('Vencimientos', 'Cuotas pendientes por fecha de vencimiento.', `<div class="filters" aria-label="Filtrar por estado">${filterButtons}</div>${search('Buscar cliente o perfume')}`)}
     </div>`;
 }
 function countLabel(count, singular, plural) {
@@ -370,26 +374,35 @@ function matches(...values) {
   return normalized(values.join(' ')).includes(normalized(filters.q.trim()));
 }
 function dueRows() {
+  if (!pending.length) {
+    selected = undefined;
+    return snapshot.sales.length ? empty('Estás al día con los cobros.', 'Las ventas con cuotas aparecerán acá cuando tengan saldo pendiente.', 'check') :
+      empty('Todavía no hay cuotas por cobrar.', 'Registrá una venta a cuotas para crear una tarjeta de cobro.', 'wallet', button('Registrar primera venta', 'plus', 'sale'));
+  }
   const rows = pending.filter(due => (filters.status === 'all' || status(due.date) === filters.status) &&
     matches(due.customer.name, saleItems(due.sale), cardNumber(due.sale.id)));
-  return paginate(sortAscending ? rows : rows.reverse(), due => `<tr class="${due.id === selected ? 'selected' : ''}">
+  if (!sortAscending) rows.reverse();
+  if (!rows.some(due => due.id === selected)) selected = rows[0]?.id;
+  return paginate(rows, due => `<tr class="${due.id === selected ? 'selected' : ''}">
     <td><button type="button" class="client-button" data-action="select-due" data-id="${due.id}" aria-pressed="${due.id === selected}">
       ${avatar(due.customer)}<span><strong>${escape(due.customer.name)}</strong><small>${escape(saleItems(due.sale))}</small></span></button></td>
     <td>${dateText(due.date)}</td><td>${badge(status(due.date))}</td><td class="amount">${money(due.remaining)}</td>
     <td>${iconButton('Registrar abono', 'plus', 'payment', `data-id="${due.sale.id}" data-due="${due.id}"`)}</td></tr>`,
-    ['Cliente / perfume', { html: `<button class="sort" type="button" data-action="sort">Vence ${icon(sortAscending ? 'down' : 'up', 13)}</button>` },
-      'Estado', 'Pendiente', '<span class="sr">Acciones</span>'], 'Vencimientos', 'No hay cuotas pendientes con estos filtros.');
+    ['Cliente / perfume', { html: `<button class="sort" type="button" data-action="sort">Vencimiento ${icon(sortAscending ? 'down' : 'up', 13)}</button>` },
+      'Estado', 'Por cobrar', '<span class="sr">Acciones</span>'], 'Cuotas por cobrar', 'No hay cuotas con estos filtros.');
 }
 function salesPage() {
-  return heading('Ventas', 'La tarjeta de cobro se crea al guardar cada venta.', button('Nueva venta', 'plus', 'sale', '', 'primary')) +
-    listPanel('Historial de ventas', '', search('Buscar cliente o perfume') +
-    `<label><span class="sr">Estado de la venta</span><select id="list-status"><option value="all">Todas las ventas</option><option value="open">Con saldo</option><option value="paid">Pagadas</option></select></label>`);
+  const options = [['all', 'Todas las ventas'], ['open', 'Con saldo pendiente'], ['late', 'Con cuotas vencidas'], ['alert', 'Con alertas de seguimiento'], ['paid', 'Pagadas']];
+  return heading('Ventas y tarjetas', 'Cada venta genera su propia tarjeta de cobro.', button('Nueva venta', 'plus', 'sale', '', 'primary')) +
+    listPanel('Historial de ventas', '', snapshot.sales.length ? search('Buscar cliente, perfume o tarjeta') +
+    `<label><span class="sr">Filtrar tarjetas</span><select id="list-status">${options.map(([key, label]) =>
+      `<option value="${key}" ${key === filters.status ? 'selected' : ''}>${label}</option>`).join('')}</select></label>` : '');
 }
 function salesRows() {
-  if (!snapshot.sales.length) return empty('Todavía no hay ventas.', 'Registrá una venta para crear la primera tarjeta de cobro.', 'card');
+  if (!snapshot.sales.length) return empty('Todavía no hay ventas.', 'Registrá una venta para crear la primera tarjeta de cobro.', 'card', button('Registrar primera venta', 'plus', 'sale'));
   const rows = snapshot.sales.filter(sale => matches(customers.get(sale.customer_id).name, saleItems(sale), cardNumber(sale.id)) &&
-    (filters.status === 'all' || (filters.status === 'open' ? balance(sale) > 0 : balance(sale) === 0)));
-  return paginate(rows, saleRow, ['Cliente / perfume', 'Fecha', 'Total', 'Saldo', 'Tarjeta'], 'Ventas', 'No hay ventas con estos filtros.');
+    saleFilters[filters.status](sale));
+  return paginate(rows, saleRow, ['Cliente / perfume', 'Fecha', 'Total', 'Por cobrar', 'Tarjeta de cobro'], 'Ventas y tarjetas', 'No hay ventas con estos filtros.');
 }
 function saleRow(sale) {
   const customer = customers.get(sale.customer_id);
@@ -399,8 +412,8 @@ function saleRow(sale) {
     ${followupBadges(sale)}</td></tr>`;
 }
 function customersPage() {
-  return heading('Clientes', 'Consultá contactos, tarjetas y saldos por cliente.', button('Nuevo cliente', 'plus', 'customer', '', 'primary')) +
-    listPanel('Directorio', 'Buscá contactos por nombre, teléfono, correo o zona.', search('Buscar cliente o contacto'));
+  return heading('Clientes', '', button('Nuevo cliente', 'plus', 'customer', '', 'primary')) +
+    listPanel('Lista de clientes', '', snapshot.customers.length ? search('Buscar por nombre, teléfono, correo o zona') : '');
 }
 function contactDetails(customer, showPhone = true) {
   const { whatsapp, email, zone, address, reference } = customer.contact ?? {};
@@ -418,10 +431,10 @@ function contactGrid(customer, showPhone = true) {
   return entries.length ? `<dl class="contact-grid">${entries.map(([label, value, name]) => `
     <div class="${['Dirección de entrega', 'Referencia'].includes(label) ? 'contact-full' : ''}">
     <dt>${icon(name, 14)} ${label}</dt><dd>${escape(value)}</dd></div>`).join('')}</dl>` :
-    '<p class="help">Todavía no hay datos de contacto visibles.</p>';
+    '<p class="help">No hay datos de contacto para mostrar.</p>';
 }
 function customerRows() {
-  if (!snapshot.customers.length) return empty('Todavía no hay clientes.', 'Podés agregar el primero desde Clientes o al registrar una venta.', 'people');
+  if (!snapshot.customers.length) return empty('Todavía no hay clientes.', 'Guardá su contacto una sola vez para reutilizarlo en cada venta.', 'people', button('Agregar primer cliente', 'plus', 'customer'));
   const grouped = Map.groupBy(snapshot.sales, sale => sale.customer_id);
   return paginate(snapshot.customers.filter(customer => matches(customer.name,
     ...contactDetails(customer).map(([, value]) => value))), customer => {
@@ -431,7 +444,7 @@ function customerRows() {
     <td><span>${escape(whatsapp || customer.phone || email || '—')}</span>${email && (whatsapp || customer.phone) ? `<small>${escape(email)}</small>` : ''}</td>
     <td>${escape(zone || '—')}</td><td>${customerSales.length}</td><td class="amount">${money(sum(customerSales, balance))}</td>
     <td>${iconButton('Editar cliente', 'edit', 'customer', `data-id="${customer.id}"`)}</td></tr>`;
-  }, ['Cliente', 'Contacto', 'Zona', 'Tarjetas', 'Saldo total', '<span class="sr">Acciones</span>'], 'Clientes', 'No hay clientes con estos filtros.');
+  }, ['Cliente', 'Contacto', 'Zona', 'Tarjetas', 'Por cobrar', '<span class="sr">Acciones</span>'], 'Clientes', 'No se encontraron clientes.');
 }
 function customerPage() {
   const customer = customers.get(recordId);
@@ -444,19 +457,19 @@ function customerPage() {
     <div class="customer-overview">
       <section class="panel client-contact"><div class="panel-head"><h2>Contacto y entrega</h2></div>
       <div class="contact-content">${contactGrid(customer)}</div></section>
-      ${metric('Saldo total', sum(rows, balance), countLabel(rows.filter(sale => balance(sale)).length, 'tarjeta pendiente', 'tarjetas pendientes'), 'wallet', 'neutral')}
+      ${metric('Total por cobrar', sum(rows, balance), countLabel(rows.filter(sale => balance(sale)).length, 'tarjeta con saldo', 'tarjetas con saldo'), 'wallet', 'neutral')}
     </div>
     <section class="panel"><div class="panel-head"><h2>Tarjetas del cliente</h2></div>
-    ${rows.length ? table(['Cliente / perfume', 'Fecha', 'Total', 'Saldo', 'Tarjeta'], rows.map(saleRow).join(''), 'Tarjetas del cliente') :
-      empty('Todavía no tiene tarjetas.', 'La primera tarjeta se crea al guardar una venta para este cliente.', 'card')}</section>`;
+    ${rows.length ? table(['Cliente / perfume', 'Fecha', 'Total', 'Por cobrar', 'Tarjeta de cobro'], rows.map(saleRow).join(''), 'Tarjetas del cliente') :
+      empty('Todavía no tiene tarjetas.', 'La primera tarjeta se crea al guardar una venta para este cliente.', 'card', button('Registrar venta para este cliente', 'plus', 'sale', `data-id="${customer.id}"`))}</section>`;
 }
 function missing(page, label) {
   return `<a class="back" href="#${page}">${icon('back', 16)} Volver a ${label}</a>${empty('No se encontró el registro.')}`;
 }
 function messageButton(sale, dueId, paymentId) {
   const ids = `data-id="${sale.id}" data-due="${dueId ?? ''}" data-payment="${paymentId ?? ''}"`;
-  return paymentId ? button('Preparar confirmación', 'message', 'message', ids) :
-    button(dueId ? 'Recordar cuota' : 'Preparar WhatsApp', 'message', 'message', ids);
+  return paymentId ? button('Confirmar abono por WhatsApp', 'message', 'message', ids) :
+    button(dueId ? 'Preparar recordatorio' : 'Mensaje de WhatsApp', 'message', 'message', ids);
 }
 function renderContext() {
   if (route !== 'cobros') {
@@ -466,7 +479,7 @@ function renderContext() {
   const due = pending.find(row => row.id === selected);
   const first = pending.filter(row => row.date <= snapshot.today).slice(0, 4);
   const applied = due ? 100 * (due.sale.total - balance(due.sale)) / due.sale.total : 0;
-  context.innerHTML = `<div class="context-head"><div>${icon('card', 18)}<h2>Detalle del cobro</h2></div>
+  context.innerHTML = `<div class="context-head"><div>${icon('card', 18)}<h2>Detalle de la cuota</h2></div>
     ${iconButton('Cerrar detalle', 'close', 'close-context')}</div>
     ${due ? `<article class="due-detail">
       <div class="context-person">${avatar(due.customer, 'large')}<div><strong>${escape(due.customer.name)}</strong><small>Tarjeta #${cardNumber(due.sale.id)}</small></div></div>
@@ -480,8 +493,9 @@ function renderContext() {
       <a class="btn secondary" href="#tarjeta/${due.sale.id}">${icon('external', 16)} Ver tarjeta</a>
       ${messageButton(due.sale, due.id)}
       <a class="text-link contact-link" href="#cliente/${due.customer.id}">Ver contacto ${icon('arrow', 14)}</a></div>
-    </article>` : empty('Todo al día', 'Las próximas cuotas aparecerán acá.', 'check')}
-    <div class="priority"><h3>Requieren atención</h3>
+    </article>` : pending.length ? empty('Seleccioná una cuota.', 'Podés cambiar la búsqueda o los filtros.', 'search') :
+      empty('No hay cuotas pendientes.', '', 'check')}
+    <div class="priority"><h3>Vencidas y para hoy</h3>
     ${first.length ? first.map(row => `<button class="priority-row" type="button" data-action="select-due" data-id="${row.id}">
       <span class="priority-dot ${status(row.date)}"></span><span><strong>${escape(row.customer.name)}</strong><small>${dateText(row.date)}</small></span>
       <b>${money(row.remaining)}</b></button>`).join('') : '<p>Sin cuotas vencidas ni por vencer hoy.</p>'}</div>`;
@@ -493,7 +507,7 @@ function followupPanel(sale) {
     <p>${escape(note.body)}</p></li>`;
   return `<section class="panel card-section followup-panel no-print" aria-labelledby="followup-title">
     <div class="panel-head"><div><h2 id="followup-title">Seguimiento interno</h2>
-      <p>Alertas y notas para revisar al cobrar.</p></div>
+      <p>Alertas y notas privadas de esta tarjeta.</p></div>
       <div class="actions">${button('Editar alertas', 'flag', 'card-followup', `data-id="${sale.id}"`)}
       ${button('Agregar nota', 'plus', 'card-note', `data-id="${sale.id}"`, 'primary')}</div>
     </div>
@@ -508,9 +522,9 @@ function followupPanel(sale) {
 }
 function duesPanel(sale, next) {
   return `<section class="panel card-section" aria-labelledby="card-dues-title">
-    <div class="panel-head"><div><h2 id="card-dues-title">Cuotas</h2></div>
+    <div class="panel-head"><div><h2 id="card-dues-title">Cuotas y vencimientos</h2></div>
     <div class="actions no-print">${next ? messageButton(sale, next.id) : ''}
-    ${sale.dues.some(due => !due.locked) ? button('Reprogramar', 'calendar', 'plan', `data-id="${sale.id}"`) : ''}</div></div>
+    ${sale.dues.some(due => !due.locked) ? button('Reprogramar cuotas', 'calendar', 'plan', `data-id="${sale.id}"`) : ''}</div></div>
     <ul class="card-entries" aria-label="Cuotas de la tarjeta">${sale.dues.map(due => `<li class="card-entry due-entry">
       <div class="entry-label">${icon('calendar', 17)}<div><strong>${dateText(due.date, fullDate)}</strong>${badge(dueStatus(due))}</div></div>
       <dl class="entry-money"><div><dt>Monto de la cuota</dt><dd>${money(due.amount)}</dd></div>
@@ -522,18 +536,18 @@ function duesPanel(sale, next) {
 function paymentsPanel(sale, payments) {
   const latest = active(payments).reduce((last, payment) => !last || payment.id > last.id ? payment : last, null);
   return `<section class="panel card-section" aria-labelledby="card-payments-title">
-    <div class="panel-head"><h2 id="card-payments-title">Historial de abonos</h2></div>
+    <div class="panel-head"><h2 id="card-payments-title">Pagos recibidos</h2></div>
     ${payments.length ? `<ul class="card-entries" aria-label="Abonos de la tarjeta">${payments.map(payment => `<li class="card-entry payment-entry">
       <div class="payment-summary"><div class="entry-label">${icon('wallet', 17)}
         <div><strong>${escape(payment.method)}</strong><small>${dateText(payment.date, fullDate)}</small></div></div>
         <div class="payment-amount"><strong>${money(payment.amount)}</strong>
-        ${badge(payment.reversed_on ? 'late' : 'paid', payment.reversed_on ? 'Revertido' : 'Aplicado')}</div>
+        ${badge(payment.reversed_on ? 'late' : 'paid', payment.reversed_on ? 'Anulado' : 'Registrado')}</div>
       </div>
       <div class="payment-extra">
         ${payment.note || payment.reason ? `<p>${escape(payment.reversed_on ? payment.reason : payment.note)}</p>` : ''}
         ${payment.reversed_on ? '' : `<div class="actions no-print">
           ${messageButton(sale, undefined, payment.id)}
-          ${latest?.id === payment.id ? button('Revertir', '', 'reversePayment', `data-id="${payment.id}"`) : ''}
+          ${latest?.id === payment.id ? button('Anular abono', '', 'reversePayment', `data-id="${payment.id}"`) : ''}
         </div>`}
       </div>
     </li>`).join('')}</ul>` : empty('Todavía no hay abonos.', '', 'wallet')}
@@ -547,14 +561,14 @@ function cardPage() {
   const due = sale.dues.find(row => row.paid < row.amount);
   const remaining = balance(sale);
   const currentStyle = sale.card;
-  const initial = payments.find(payment => payment.note === 'Prima' || payment.note === 'Venta de contado');
   const cardStatus = !due ? 'paid' : status(due.date);
   const cardLabel = { paid: 'Pagada', late: 'Con atraso', today: 'Vence hoy', upcoming: 'Con saldo' }[cardStatus];
   return `<div class="card-view">
-    <a class="back" href="#ventas">${icon('back', 16)} Ventas</a>
-    ${heading('Tarjeta #' + cardNumber(sale.id), escape(customer.name) + ' · ' + dateText(sale.date, fullDate),
-      (remaining ? button('Registrar abono', 'plus', 'payment', `data-id="${sale.id}"`, 'primary') : '') + messageButton(sale) +
-      button('Imprimir / PDF', 'print', 'print') + button('Personalizar', 'edit', 'style', `data-id="${sale.id}"`))}
+    <a class="back" href="#ventas">${icon('back', 16)} Ventas y tarjetas</a>
+    ${heading('Tarjeta de cobro #' + cardNumber(sale.id), escape(customer.name) + ' · ' + dateText(sale.date, fullDate),
+      (remaining ? button('Registrar abono', 'plus', 'payment', `data-id="${sale.id}"`, 'primary') : '') +
+      button('Corregir venta', 'edit', 'correct-sale', `data-id="${sale.id}"`) + messageButton(sale) +
+      button('Imprimir / PDF', 'print', 'print') + button('Personalizar tarjeta', 'edit', 'style', `data-id="${sale.id}"`))}
     <div id="print-card">
     <article class="collection-card ${escape(currentStyle.layout)}" style="--card-color:${escape(currentStyle.color)};--card-text:${escape(currentStyle.textColor)}">
       <header>${currentStyle.logo ? `<img src="${escape(currentStyle.logo)}" width="52" height="52" alt="Logo de la perfumería">` : icon('bottle', 28)}
@@ -564,8 +578,8 @@ function cardPage() {
       <section class="card-balance" data-status="${cardStatus}" aria-label="Resumen de la tarjeta">
         <p>Saldo pendiente</p><strong class="card-balance-amount">${money(remaining)}</strong>
         <dl class="card-money"><div><dt>Total de la venta</dt><dd>${money(sale.total)}</dd></div>
-        <div><dt>Prima / contado</dt><dd>${money(initial && !initial.reversed_on ? initial.amount : 0)}</dd></div>
-        <div><dt>Pagado</dt><dd>${money(sale.total - remaining)}</dd></div></dl>
+        <div><dt>Pagado</dt><dd>${money(sale.total - remaining)}</dd></div>
+        <div><dt>Cuotas pendientes</dt><dd>${sale.dues.filter(row => row.paid < row.amount).length}</dd></div></dl>
         ${due ? `<div class="card-next">${icon('calendar', 17)}<span><strong>${cardStatus === 'late' ? 'Cuota vencida' : 'Siguiente cuota pendiente'}</strong>
           <small>${dateText(due.date, fullDate)}</small></span><b>${money(due.amount - due.paid)}</b></div>` : ''}
       </section>
@@ -575,7 +589,7 @@ function cardPage() {
       ${contactGrid(customer, currentStyle.showPhone)}
       <a class="text-link no-print card-client-link" href="#cliente/${customer.id}">Ver ficha del cliente ${icon('arrow', 14)}</a></section>
       </div>
-      ${currentStyle.showItems ? `<div class="card-products"><h3>Productos de la venta</h3>
+      ${currentStyle.showItems ? `<div class="card-products"><h3>Perfumes de la venta</h3>
         <ul class="product-list">${sale.items.map(item => `<li><span>${item.qty} × ${escape(item.name)}</span><strong>${money(item.price * item.qty)}</strong></li>`).join('')}</ul>
       </div>` : ''}
       ${currentStyle.note ? `<div class="card-products"><h3>Nota para el cliente</h3><p class="card-note">${escape(currentStyle.note)}</p></div>` : ''}
@@ -587,15 +601,16 @@ function cardPage() {
     </div></div>`;
 }
 function expensesPage() {
-  return heading('Gastos', 'Registrá los gastos de la perfumería.', button('Nuevo gasto', 'plus', 'expense', '', 'primary')) +
-    listPanel('Movimientos', 'Historial de gastos y reversiones.', search('Buscar concepto'));
+  return heading('Gastos', '', button('Nuevo gasto', 'plus', 'expense', '', 'primary')) +
+    listPanel('Gastos registrados', '', snapshot.expenses.length ? search('Buscar concepto o medio de pago') : '');
 }
 function expenseRows() {
+  if (!snapshot.expenses.length) return empty('Todavía no hay gastos.', '', 'wallet', button('Registrar primer gasto', 'plus', 'expense'));
   return paginate(snapshot.expenses.filter(row => matches(row.concept, row.method)), row => `<tr>
     <td><strong>${escape(row.concept)}</strong><small>${escape(row.reason)}</small></td><td>${dateText(row.date, fullDate)}</td>
-    <td>${escape(row.method)}</td><td class="amount">${money(row.amount)}</td><td>${badge(row.reversed_on ? 'late' : 'paid', row.reversed_on ? 'Revertido' : 'Registrado')}</td>
-    <td>${row.reversed_on ? '' : button('Revertir', '', 'reverseExpense', `data-id="${row.id}"`)}</td></tr>`,
-    ['Concepto', 'Fecha', 'Medio', 'Monto', 'Estado', '<span class="sr">Acciones</span>'], 'Gastos', 'No hay gastos con estos filtros.');
+    <td>${escape(row.method)}</td><td class="amount">${money(row.amount)}</td><td>${badge(row.reversed_on ? 'late' : 'paid', row.reversed_on ? 'Anulado' : 'Registrado')}</td>
+    <td>${row.reversed_on ? '' : button('Anular gasto', '', 'reverseExpense', `data-id="${row.id}"`)}</td></tr>`,
+    ['Concepto', 'Fecha', 'Medio de pago', 'Monto', 'Estado', '<span class="sr">Acciones</span>'], 'Gastos', 'No hay gastos con estos filtros.');
 }
 function report() {
   const inMonth = row => row.date.startsWith(month);
@@ -603,29 +618,33 @@ function report() {
   const expenses = active(snapshot.expenses).filter(inMonth);
   const sold = snapshot.sales.filter(inMonth);
   const open = pending.filter(inMonth);
-  return heading('Resumen mensual', 'Consultá ventas, cobros efectivos y cuotas pendientes por mes.',
+  const cashIn = sum(collected, payment => payment.amount);
+  const cashOut = sum(expenses, expense => expense.amount);
+  return heading('Resumen mensual', '',
       `<label class="period"><span class="sr">Mes del resumen</span><input id="report-month" type="month" value="${escape(month)}"></label>`) +
     `<div class="metrics">
-      ${metric('Ventas', sum(sold, sale => sale.total), `${sold.length} ventas registradas`, 'bag', 'neutral')}
-      ${metric('Cobrado', sum(collected, payment => payment.amount), `${collected.length} abonos efectivos`, 'wallet', 'mint')}
+      ${metric('Vendido en el mes', sum(sold, sale => sale.total), countLabel(sold.length, 'venta registrada', 'ventas registradas'), 'bag', 'neutral')}
+      ${metric('Cobrado en el mes', cashIn, countLabel(collected.length, 'pago recibido', 'pagos recibidos'), 'wallet', 'mint')}
       ${metric('Cuotas pendientes del mes', sum(open, due => due.remaining), `${open.length} cuotas con saldo`, 'calendar', 'amber')}
-      ${metric('Gastos', sum(expenses, row => row.amount), `${expenses.length} gastos activos`, 'card', 'coral')}
+      ${metric('Gastos pagados', cashOut, countLabel(expenses.length, 'gasto registrado', 'gastos registrados'), 'card', 'coral')}
     </div>
+    <section class="panel cash-summary"><div><h2>Balance de caja del mes</h2><p>Cobros recibidos menos gastos pagados.</p></div>
+    <strong class="${cashIn >= cashOut ? 'positive' : 'negative'}">${money(cashIn - cashOut)}</strong></section>
     <section class="panel"><div class="panel-head"><div><h2>Cobros por medio de pago</h2><p>${escape(periodLabel(month))}</p></div></div>
-    ${collected.length ? table(['Medio', 'Abonos', 'Total cobrado'], [...Map.groupBy(collected, row => row.method)].map(([method, rows]) =>
+    ${collected.length ? table(['Medio de pago', 'Pagos', 'Total cobrado'], [...Map.groupBy(collected, row => row.method)].map(([method, rows]) =>
       `<tr><td>${escape(method)}</td><td>${rows.length}</td><td class="amount">${money(sum(rows, row => row.amount))}</td></tr>`).join(''), 'Cobros por medio') :
       empty('No hay cobros en este mes.', '', 'wallet')}</section>`;
 }
 function settingsPage() {
-  return heading('Configuración', 'Administrá la identidad de tu perfumería y el diseño de las tarjetas nuevas.') +
-    `<section class="panel settings-panel"><div class="panel-head"><h2>Negocio y tarjetas de cobro</h2></div>
-    <div class="settings-summary"><div>${brand(snapshot.settings.name)}</div><p>Diseño predeterminado: ${escape(snapshot.settings.card.title)}</p>
-    ${button('Editar configuración', 'edit', 'settings')}</div></section>`;
+  return heading('Configuración', '') +
+    `<section class="panel settings-panel"><div class="panel-head"><h2>Datos de la perfumería y plantilla de tarjetas</h2></div>
+    <div class="settings-summary"><div>${brand(snapshot.settings.name)}</div><p>Título de las nuevas tarjetas: ${escape(snapshot.settings.card.title)}</p>
+    ${button('Editar datos y plantilla', 'edit', 'settings')}</div></section>`;
 }
 function renderList() {
   const target = $('#list-results');
-  if (!target) return;
-  target.innerHTML = ({ cobros: dueRows, ventas: salesRows, clientes: customerRows, gastos: expenseRows })[route]();
+  if (target) target.innerHTML = ({ cobros: dueRows, ventas: salesRows, clientes: customerRows, gastos: expenseRows })[route]();
+  renderContext();
 }
 
 function field(label, name, type = 'text', value = '', attrs = '') {
@@ -642,7 +661,7 @@ function amountField(label, name, amount, { min = 0.01, max, required = true } =
   return field(label, name, 'number', amount == null ? '' : amount / 100,
     `min="${min}" max="${max ?? 1_000_000_000}" step="0.01" inputmode="decimal"${required ? ' required' : ''}`);
 }
-const methodField = () => selectField('Medio de pago', 'method', methods.map(method => [method, method]), 'SINPE Móvil');
+const methodField = () => selectField('Medio de pago', 'method', [['', 'Elegí un medio de pago'], ...methods.map(method => [method, method])], '');
 const formObject = form => Object.fromEntries(new FormData(form));
 
 function modal(title, body, submitLabel, handler, wide = false, extraActions = '') {
@@ -651,7 +670,7 @@ function modal(title, body, submitLabel, handler, wide = false, extraActions = '
   dialog.classList.toggle('wide', wide);
   dialog.innerHTML = `<form id="dialog-form" autocomplete="off"><div class="dialog-head"><h2 id="dialog-title">${title}</h2>
     ${iconButton('Cerrar', 'close', 'close-dialog')}</div><div class="dialog-body">${body}<p class="form-error" role="alert"></p></div>
-    <div class="dialog-actions">${button('Cancelar', '', 'close-dialog')}
+    <div class="dialog-actions">${button(submitLabel ? 'Cancelar' : 'Cerrar', '', 'close-dialog')}
     ${submitLabel ? `<button type="submit" class="btn primary">${submitLabel}</button>` : ''}${extraActions}</div></form>`;
   if (!dialog.open) dialog.showModal();
   if (submitLabel) $('button[type=submit]', dialog).addEventListener('click', () => {
@@ -692,14 +711,14 @@ function customerForm(id, continueSale = false, onSaved) {
     ${field('Referencia de entrega', 'reference', 'text', contact?.reference, 'maxlength="160"')}
     <div class="full">${textarea('Dirección de entrega', 'address', 240, contact?.address)}</div>
     </div></details>`,
-  offerSale || continueSale ? 'Guardar y seguir a la venta' : 'Guardar cliente', (form, submitter) => {
-    const startsSale = continueSale || (offerSale && submitter?.value !== 'customer-only');
+  continueSale ? 'Guardar y crear venta' : 'Guardar cliente', (form, submitter) => {
+    const startsSale = continueSale || (offerSale && submitter?.value === 'customer-and-sale');
     return save('customer', { ...formObject(form), id: customer?.id }, 'Cliente guardado.', result => {
       if (startsSale) saleForm(result.id);
       else if (onSaved) onSaved(result);
       else if (!customer) location.hash = `cliente/${result.id}`;
     });
-  }, false, offerSale ? '<button type="submit" class="btn secondary" value="customer-only">Solo guardar cliente</button>' : '');
+  }, false, offerSale ? '<button type="submit" class="btn secondary" value="customer-and-sale">Guardar y crear venta</button>' : '');
 }
 function messageForm(id, dueId, paymentId, draft) {
   const sale = sales.get(id);
@@ -771,29 +790,93 @@ function messageForm(id, dueId, paymentId, draft) {
   });
   sync();
 }
+function recordPicker(title, searchLabel, records, onPick, action = '') {
+  modal(title, `<div class="picker-tools"><label class="search">${icon('search', 16)}
+    <input type="search" name="recordSearch" aria-label="${searchLabel}" placeholder="${searchLabel}…"></label>${action}</div>
+    <p class="help picker-status" role="status"></p><div class="picker-results"></div>`);
+  const input = $('[name=recordSearch]', dialog);
+  const results = $('.picker-results', dialog);
+  const update = () => {
+    const term = normalized(input.value.trim());
+    const found = records.filter(record => normalized(`${record.label} ${record.detail} ${record.search ?? ''}`).includes(term));
+    const visible = found.slice(0, 40);
+    $('.picker-status', dialog).textContent = found.length > visible.length ?
+      `Mostrando ${visible.length} de ${found.length}. Afiná la búsqueda para ver otros resultados.` :
+      countLabel(found.length, 'resultado', 'resultados');
+    results.innerHTML = visible.length ? visible.map(({ id, label, detail }) => `<button class="picker-option" type="button" data-record="${id}">
+      <span><strong>${escape(label)}</strong>${detail ? `<small>${escape(detail)}</small>` : ''}</span>${icon('arrow', 16)}</button>`).join('') :
+      '<p class="help">No se encontraron coincidencias. Probá otra búsqueda.</p>';
+  };
+  input.addEventListener('input', update);
+  results.addEventListener('click', event => {
+    const pick = event.target.closest('[data-record]');
+    if (pick) onPick(Number(pick.dataset.record));
+  });
+  $('#dialog-form').addEventListener('submit', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    const onlyResult = results.children.length === 1 && $('[data-record]', results);
+    if (onlyResult) onPick(Number(onlyResult.dataset.record));
+  });
+  update();
+}
 function paymentPicker() {
-  const open = snapshot.sales.filter(sale => balance(sale));
+  const open = snapshot.sales.filter(sale => balance(sale) > 0);
   if (!open.length) {
     modal('Registrar abono', empty('No hay tarjetas con saldo.', 'Las ventas a crédito aparecerán acá.', 'wallet'));
     return;
   }
-  modal('Elegí la tarjeta', selectField('Tarjeta con saldo', 'saleId', open.map(sale => [
-    sale.id, `#${cardNumber(sale.id)} · ${customers.get(sale.customer_id).name} · ${money(balance(sale))}`
-  ])), 'Continuar', form => paymentForm(Number(form.elements.saleId.value)));
+  recordPicker('¿A qué tarjeta corresponde el abono?', 'Buscar cliente, perfume o tarjeta', open.map(sale => ({
+    id: sale.id, label: customers.get(sale.customer_id).name,
+    detail: `#${cardNumber(sale.id)} · ${saleItems(sale)} · ${money(balance(sale))} por cobrar`
+  })), paymentForm);
 }
 function paymentForm(id, dueId) {
   const sale = sales.get(id);
-  const amount = balance(sale);
-  const due = pending.find(row => row.id === dueId);
-  if (!amount) return;
-  modal('Registrar abono', `<div class="form-summary"><span>${escape(customers.get(sale.customer_id).name)} · #${cardNumber(id)}</span><strong>${money(amount)} pendientes</strong></div>
-    <div class="fields">${amountField('Monto en colones', 'amount', due?.remaining ?? amount, { max: amount / 100 })}
+  const dues = pending.filter(row => row.sale.id === id);
+  const first = dues[0];
+  if (!sale || !first) return;
+  const total = balance(sale);
+  const openedDue = dues.find(row => row.id === dueId);
+  modal('Registrar abono', `<div class="form-summary"><span>${escape(customers.get(sale.customer_id).name)} · Tarjeta #${cardNumber(id)}</span><strong>${money(total)} por cobrar</strong></div>
+    ${openedDue && openedDue.id !== first.id ? `<p class="help">La cuota del ${dateText(openedDue.date, fullDate)} tiene una cuota anterior por pagar.</p>` : ''}
+    <div class="fields">${amountField('Monto recibido (₡)', 'amount', undefined, { max: total / 100 })}
     ${methodField()}${field('Fecha', 'date', 'date', snapshot.today, `required min="${sale.date}" max="${snapshot.today}"`)}</div>
-    <p class="help">El abono se aplica primero a la cuota pendiente más antigua.</p>
-    ${textarea('Nota (opcional)', 'note', 280)}`, 'Guardar abono', form => {
+    <div class="actions amount-actions">${button('Usar monto de la primera cuota', '', 'payment-amount', `data-amount="${first.remaining}"`)}
+    ${first.remaining < total ? button('Usar todo el saldo', '', 'payment-amount', `data-amount="${total}"`) : ''}</div>
+    <section class="payment-allocation" aria-label="Aplicación del abono"><strong>Cómo se aplicará el abono</strong>
+    <p class="help">Primero se cubre la cuota del ${dateText(first.date, fullDate)} (${money(first.remaining)} pendientes).</p>
+    <div role="status" class="allocation-preview"></div></section>
+    ${textarea('Nota del abono (opcional)', 'note', 280)}`, 'Guardar abono', form => {
     const body = formObject(form);
     return save('payment', { ...body, saleId: id, amount: cents(body.amount) }, 'Abono registrado.');
   });
+  const form = $('#dialog-form');
+  const amount = form.elements.amount;
+  const preview = $('.allocation-preview', form);
+  const update = () => {
+    let remaining = cents(amount.value);
+    if (!remaining || !amount.validity.valid) {
+      preview.replaceChildren();
+      return;
+    }
+    const lines = [];
+    for (const due of dues) {
+      const applied = Math.min(remaining, due.remaining);
+      lines.push(`<div><dt>${dateText(due.date, fullDate)}</dt><dd>${money(applied)}</dd></div>`);
+      remaining -= applied;
+      if (!remaining) break;
+    }
+    preview.innerHTML = `<dl>${lines.join('')}</dl>`;
+  };
+  amount.addEventListener('input', update);
+  for (const option of form.querySelectorAll('[data-action=payment-amount]')) {
+    option.addEventListener('click', () => {
+      amount.value = Number(option.dataset.amount) / 100;
+      update();
+      amount.focus();
+    });
+  }
 }
 function cardFollowupForm(id) {
   const sale = sales.get(id);
@@ -820,8 +903,8 @@ function productRow() {
     ${field('Cantidad', 'qty', 'number', 1, 'required min="1" max="1000" step="1"')}
     ${amountField('Precio por unidad (₡)', 'price')}
     ${iconButton('Quitar perfume', 'close', 'remove-row')}
-    <details class="product-cost"><summary>Costo opcional</summary>
-    ${amountField('Costo por unidad (₡)', 'cost', 0, { min: 0, required: false })}</details></div>`;
+    <details class="product-cost"><summary>Costo de compra (opcional)</summary>
+    ${amountField('Costo de compra por unidad (₡)', 'cost', 0, { min: 0, required: false })}</details></div>`;
 }
 function editableDue(date, amount, minimum) {
   return `<div class="due-edit">
@@ -869,11 +952,10 @@ function customerOptions() {
 function startSale(customerId) {
   if (customers.has(customerId)) return saleForm(customerId);
   if (!snapshot.customers.length) return customerForm(undefined, true);
-  const choices = customerOptions();
-  modal('¿A quién le vendiste?', `
-    ${selectField('Cliente', 'customerId', [['', 'Elegí un cliente'], ...choices], choices.length === 1 ? choices[0][0] : '')}
-    ${button('Nuevo cliente', 'plus', 'customer-for-sale')}`, 'Seguir a la venta',
-  form => saleForm(Number(form.elements.customerId.value)));
+  recordPicker('¿Para quién es la venta?', 'Buscar cliente por nombre o teléfono', snapshot.customers.map(customer => ({
+    id: customer.id, label: customer.name, detail: customer.contact?.whatsapp || customer.phone || customer.contact?.email,
+    search: [customer.phone, customer.contact?.whatsapp, customer.contact?.email].filter(Boolean).join(' ')
+  })), saleForm, button('Crear cliente', 'plus', 'customer-for-sale'));
 }
 function saleForm(customerId) {
   const customer = customers.get(customerId);
@@ -889,13 +971,13 @@ function saleForm(customerId) {
     <details class="form-disclosure sale-date"><summary>Cambiar fecha de venta</summary>
       ${field('Fecha de venta', 'date', 'date', snapshot.today, `required min="1900-01-01" max="${snapshot.today}"`)}
     </details>
-    <fieldset><legend>Forma de pago</legend><div class="fields three">
-      ${selectField('Tipo de venta', 'saleType', [['credit', 'A cuotas'], ['cash', 'De contado']], 'credit')}
-      <div id="initial-field">${amountField('Pago inicial (prima)', 'initial', 0, { min: 0, required: false })}</div>
+    <fieldset><legend>Pago de la venta</legend><div class="fields three">
+      ${selectField('Cómo se paga', 'saleType', [['credit', 'A cuotas'], ['cash', 'De contado']], 'credit')}
+      <div id="initial-field">${amountField('Pago inicial (₡)', 'initial', 0, { min: 0, required: false })}</div>
       <div id="method-field">${methodField()}</div></div></fieldset>
     <fieldset id="installments" data-mode="automatic"><legend>Cuotas</legend>${installmentGenerator()}</fieldset>
     <div class="form-summary three" id="sale-totals"></div>
-    <p class="help">Al guardar esta venta se crea y abre la tarjeta de cobro.</p></div></div>`, 'Guardar y ver tarjeta', form => {
+    </div></div>`, 'Guardar venta y abrir tarjeta', form => {
     const body = formObject(form);
     const cash = body.saleType === 'cash';
     const total = saleTotal(form);
@@ -912,6 +994,83 @@ function saleForm(customerId) {
   const form = $('#dialog-form');
   form.elements.firstDate.addEventListener('input', () => { form.elements.firstDate.dataset.custom = 'true'; });
   updateFormSummary();
+}
+function correctSaleForm(id) {
+  const sale = sales.get(id);
+  if (!sale) return;
+  const customer = customers.get(sale.customer_id);
+  const paid = sum(sale.dues, due => due.paid);
+  const version = saleCorrectionVersion(sale.items, sale.dues);
+  const correctedItems = form => {
+    const values = new FormData(form);
+    const prices = values.getAll('price');
+    return values.getAll('itemName').map((name, index) => ({ name: name.trim(), price: cents(prices[index]) }));
+  };
+  const totalFor = items => sale.items.reduce((total, item, index) => total + item.qty * items[index].price, 0);
+
+  modal('Corregir venta', `
+    <p class="help">${escape(customer.name)} · Tarjeta #${cardNumber(id)} · Total actual ${money(sale.total)}</p>
+    <div class="form-stack">${sale.items.map((item, index) => `<fieldset class="correction-item">
+      <legend>Perfume ${index + 1} · ${countLabel(item.qty, 'unidad', 'unidades')}</legend>
+      <div class="fields">${field('Nombre del perfume', 'itemName', 'text', item.name, 'required maxlength="100"')}
+      ${amountField('Precio por unidad (₡)', 'price', item.price)}</div>
+    </fieldset>`).join('')}</div>
+    <div class="form-summary three correction-totals">
+      <span>Nuevo total <strong id="correction-total"></strong></span>
+      <span>Ya pagado <strong>${money(paid)}</strong></span>
+      <span>Nuevo saldo <strong id="correction-balance"></strong></span>
+    </div>
+    <p class="help" role="status" id="correction-preview"></p>
+    <details class="form-disclosure" id="correction-dues" hidden><summary>Ver ajuste de cuotas</summary><ul></ul></details>
+    <p class="help">Los abonos mantienen sus montos y fechas. La corrección queda en el seguimiento interno.</p>`,
+  'Guardar corrección', form => {
+    const items = correctedItems(form);
+    if (items.every((item, index) => item.price === sale.items[index].price && item.name === sale.items[index].name)) {
+      throw new Error('Cambiá el nombre o el precio de al menos un perfume.');
+    }
+    const total = totalFor(items);
+    if (total < paid) throw new Error('El total corregido es menor que los abonos registrados. Revisá el precio de la venta.');
+    if (!correctedSchedule(sale.dues, total - sale.total, snapshot.today)) {
+      throw new Error('La corrección dejaría sin saldo una cuota vinculada a abonos anulados. Revisá el precio.');
+    }
+    return save('correctSale', { id, items, version }, 'Venta corregida. Los abonos conservan sus importes.');
+  }, true);
+
+  const form = $('#dialog-form');
+  const totalOutput = $('#correction-total', form);
+  const balanceOutput = $('#correction-balance', form);
+  const preview = $('#correction-preview', form);
+  const details = $('#correction-dues', form);
+  function update() {
+    const total = totalFor(correctedItems(form));
+    const adjustment = total >= paid ? correctedSchedule(sale.dues, total - sale.total, snapshot.today) : null;
+    totalOutput.textContent = money(total);
+    balanceOutput.textContent = adjustment ? money(total - paid) : '—';
+    details.hidden = true;
+    if (total < paid) {
+      preview.textContent = 'El nuevo total debe cubrir todo lo que ya pagó el cliente.';
+      return;
+    }
+    if (!adjustment) {
+      preview.textContent = 'La corrección dejaría sin saldo una cuota vinculada a abonos anulados.';
+      return;
+    }
+    if (adjustment.addition) {
+      const { date, amount } = adjustment.addition;
+      preview.textContent = `Se agrega una cuota de ${money(amount)} con vencimiento el ${dateText(date, fullDate)}.`;
+      return;
+    }
+    if (adjustment.updates.length) {
+      preview.textContent = 'El cambio se aplica a las últimas cuotas pendientes.';
+      details.hidden = false;
+      $('ul', details).innerHTML = adjustment.updates.map(due => `<li>${dateText(due.date, fullDate)} · ${
+        due.amount ? `${money(due.amount - due.paid)} por cobrar` : 'Se quita esta cuota sin abonos'}</li>`).join('');
+      return;
+    }
+    preview.textContent = 'Si el total queda igual, las cuotas conservan sus importes.';
+  }
+  form.addEventListener('input', update);
+  update();
 }
 function automaticDues(form, remaining) {
   const count = Number(form.elements.count.value);
@@ -976,10 +1135,10 @@ function planForm(id) {
     <div id="plan-form" data-min="${earliest}"><div id="editable-dues">${editable.map(row => editableDue(row.date, row.amount, earliest)).join('')}</div>
     ${button('Agregar cuota', 'plus', 'add-due')}</div><div class="form-summary" id="plan-totals">
     <span>Saldo a distribuir <strong>${money(target)}</strong></span><span>En cuotas <strong id="plan-amount"></strong></span></div>`,
-  'Guardar plan', form => {
+  'Guardar nuevas cuotas', form => {
     const dues = formDues(form);
     if (sum(dues, row => row.amount) !== target) throw new Error('La suma de las cuotas debe coincidir con el saldo a distribuir.');
-    return save('plan', { id, dues }, 'Plan actualizado.');
+    return save('plan', { id, dues }, 'Cuotas actualizadas.');
   });
   updateFormSummary();
 }
@@ -996,16 +1155,17 @@ function reverseForm(action, id) {
   const payment = action === 'reversePayment';
   const row = (payment ? snapshot.payments : snapshot.expenses).find(row => row.id === id);
   if (!row) return;
-  modal(payment ? 'Revertir abono' : 'Revertir gasto', `<p>Vas a revertir este movimiento por <strong>${money(row.amount)}</strong>.</p>
-    ${textarea('Motivo de la reversión', 'reason', 280, '', true)}`, 'Confirmar reversión',
-  form => save(action, { id, reason: form.elements.reason.value }, 'Movimiento revertido.'));
+  modal(payment ? 'Anular abono' : 'Anular gasto', `<p>${payment ? 'El abono de' : 'El gasto de'} <strong>${money(row.amount)}</strong> quedará marcado como anulado.
+    ${payment ? 'El importe volverá al saldo por cobrar de la tarjeta.' : 'El importe dejará de contar en el balance de caja.'}</p>
+    ${textarea('Motivo de la anulación', 'reason', 280, '', true)}`, payment ? 'Anular abono' : 'Anular gasto',
+  form => save(action, { id, reason: form.elements.reason.value }, payment ? 'Abono anulado.' : 'Gasto anulado.'));
 }
 function colorFields(card) {
   return `${field('Título de tarjeta', 'title', 'text', card.title, 'maxlength="80"')}
     <div class="fields three">${field('Color principal', 'color', 'color', card.color)}
     ${field('Color del texto', 'textColor', 'color', card.textColor)}
     ${selectField('Estilo', 'layout', [['band', 'Franja'], ['outline', 'Contorno'], ['solid', 'Completo']], card.layout)}</div>
-    ${textarea('Nota de la tarjeta', 'note', 400, card.note)}
+    ${textarea('Nota visible para el cliente', 'note', 400, card.note)}
     <label>Logo<input name="logo" type="file" accept="image/png,image/jpeg,image/webp"><small>PNG, JPG o WebP de hasta 290 KB.</small></label>
     ${card.logo ? '<label class="check"><input type="checkbox" name="removeLogo"> Quitar logo actual</label>' : ''}
     <div class="fields"><label class="check"><input type="checkbox" name="showPhone" ${card.showPhone ? 'checked' : ''}> Mostrar teléfono y WhatsApp</label>
@@ -1070,7 +1230,6 @@ function chooseInstallmentMode(manual) {
 }
 const mobileNav = matchMedia('(max-width: 820px)');
 const mobileContext = matchMedia('(max-width: 1160px)');
-const listFirst = matchMedia('(max-width: 820px), (max-height: 800px)');
 function syncOverlay() {
   const overlay = (navOpen && mobileNav.matches) || (contextOpen && mobileContext.matches);
   main.inert = overlay;
@@ -1128,7 +1287,6 @@ workspace.addEventListener('keydown', event => {
 });
 mobileNav.addEventListener('change', closeOverlay);
 mobileContext.addEventListener('change', closeOverlay);
-listFirst.addEventListener('change', positionChart);
 $('#scrim').addEventListener('click', closeOverlay);
 window.addEventListener('hashchange', navigate);
 $('.skip').addEventListener('click', event => {
@@ -1267,6 +1425,7 @@ document.addEventListener('click', async event => {
       return;
     case 'select-due': return showDue(id, trigger);
     case 'sale': return startSale(id);
+    case 'correct-sale': return correctSaleForm(id);
     case 'customer': return customerForm(id);
     case 'customer-for-sale': return customerForm(undefined, true);
     case 'pick-payment': return paymentPicker();
