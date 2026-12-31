@@ -18,7 +18,8 @@ const assets = new Map([
   ['/contact.js', asset('contact.js', 'text/javascript')],
   ['/sale-correction.js', asset('sale-correction.js', 'text/javascript')],
   ['/style.css', asset('style.css', 'text/css')],
-  ['/icons.js', asset('icons.js', 'text/javascript')]
+  ['/icons.js', asset('icons.js', 'text/javascript')],
+  ['/login-perfume.webp', asset('login-perfume.webp', 'image/webp')]
 ]);
 
 createServer(application({

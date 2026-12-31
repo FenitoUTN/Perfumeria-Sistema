@@ -4,7 +4,8 @@ Aplicación local para una persona que vende perfumes y lleva sus tarjetas de co
 
 - **Uso diario.** Ejecutá `npm start` y abrí [http://127.0.0.1:4174](http://127.0.0.1:4174). La primera vez creás la cuenta de administración. SQLite guarda la cuenta y los movimientos en `data/perfumeria.sqlite`.
 - **Demostración.** Ejecutá `npm run demo` y abrí [http://127.0.0.1:4173](http://127.0.0.1:4173). El botón de acceso abre una sesión de prueba. Los datos de demostración se reinician al detener el proceso.
-- **Tarjetas.** Abrí la tarjeta desde **Ventas y tarjetas** o **Cobros**. Usá **Imprimir / PDF** para imprimirla o guardar un PDF desde el navegador. **Mensaje de WhatsApp** prepara un borrador para el cliente.
+- **Tarjetas.** Abrí la tarjeta desde **Tarjetas** o **Cobros**. Usá **Imprimir / PDF** para imprimirla o guardar un PDF desde el navegador. **Mensaje de WhatsApp** prepara un borrador para el cliente.
+- **Inventario.** Registrá cada colonia con su precio y sus unidades disponibles. Al elegirla del inventario en una venta, se descuentan las unidades al guardar. Podés corregir las existencias desde **Editar colonia**.
 - **Clientes.** Guardá el teléfono, WhatsApp, correo, zona, dirección y referencia de entrega en la ficha. Los campos completados aparecen en las tarjetas del cliente. Desde la tarjeta podés preparar un recordatorio, un estado de cuenta, una confirmación de abono o un mensaje libre y revisar el texto antes de enviarlo.
 - **Primera venta.** Al crear el cliente podés elegir **Guardar y crear venta**. Si ya existe, buscá su nombre al seleccionar **Nueva venta**. Agregá el perfume y elegí si se paga a cuotas o de contado. El sistema calcula las cuotas y **Guardar venta y abrir tarjeta** crea y abre la tarjeta de cobro.
 - **Cobros.** Ingresá el monto que recibiste y el medio de pago. Antes de guardar, el panel muestra cuánto se aplica a cada cuota, comenzando por la más antigua.
@@ -17,7 +18,7 @@ El proyecto sirve los archivos de `public` y una función Node para la API. El e
 
 En una vista previa protegida con base dedicada para pruebas, `PANEL_DEV_DEMO=1` habilita el acceso de demostración y carga datos ficticios una sola vez. Los movimientos de prueba persisten entre sesiones. Para crear una cuenta en una instalación Vercel sin datos de ejemplo, configurá `PANEL_SETUP_CODE` como variable sensible y usá el código en el primer acceso. El registro inicial solo admite una cuenta.
 
-Para actualizar una base existente, aplicá las migraciones pendientes en orden antes de publicar el código. `datos_de_contacto_cliente` agrega los campos de contacto y entrega. `seguimiento_y_notas_de_tarjeta` habilita alertas y notas internas. SQLite local aplica sus ajustes al iniciar.
+Para actualizar una base existente, aplicá las migraciones pendientes en orden antes de publicar el código. `datos_de_contacto_cliente` agrega los campos de contacto y entrega. `seguimiento_y_notas_de_tarjeta` habilita alertas y notas internas. `inventario_de_colonias` agrega el catálogo privado de Perfumería. SQLite local aplica sus ajustes al iniciar.
 
 ## Cloudflare Workers con Supabase
 
